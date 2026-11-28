@@ -26,6 +26,150 @@
   test('toMin', function () { eq(E.toMin('07:05'), 425); eq(E.toMin('20:31'), 1231); });
   test('fmt', function () { eq(E.fmt(425), '07:05'); eq(E.fmt(1231), '20:31'); });
 
+  function locatedStop(id, lat, lng) {
+    return { id: id, aliases: [id], lat: lat, lng: lng, located: true };
+  }
+
+  function distanceStops() {
+    return [
+      locatedStop('A', 34.0, 128.0),
+      locatedStop('B', 34.0 + 1 / 111.195, 128.0),
+      locatedStop('C', 34.0 + 3 / 111.195, 128.0)
+    ];
+  }
+
+  test('interp by distance', function () {
+    var visits = E.expandTrip(
+      { times: ['10:00', null, '10:30'] },
+      { stops: ['A', 'B', 'C'] },
+      E.indexStopsByName(distanceStops())
+    );
+    eq(visits[1], { stop: 'B', min: 610, estimated: true });
+  });
+
+  test('printed kept', function () {
+    var visits = E.expandTrip(
+      { times: ['10:00', '10:09', '10:30'] },
+      { stops: ['A', 'B', 'C'] },
+      E.indexStopsByName(distanceStops())
+    );
+    eq(visits, [
+      { stop: 'A', min: 600, estimated: false },
+      { stop: 'B', min: 609, estimated: false },
+      { stop: 'C', min: 630, estimated: false }
+    ]);
+  });
+
+  test('unlocated falls back to index', function () {
+    var stops = distanceStops();
+    stops[1].located = false;
+    stops[1].lat = null;
+    stops[1].lng = null;
+    stops.push(locatedStop('D', 34.0 + 6 / 111.195, 128.0));
+    var visits = E.expandTrip(
+      { times: ['10:00', null, null, '10:30'] },
+      { stops: ['A', 'B', 'C', 'D'] },
+      E.indexStopsByName(stops)
+    );
+    eq(visits[1], { stop: 'B', min: 610, estimated: true });
+    eq(visits[2], { stop: 'C', min: 620, estimated: true });
+  });
+
+  test('displayDep estimated', function () {
+    eq(E.displayDep({ min: 610, estimated: true }), { text: '약 10:08', min: 608 });
+  });
+
+  test('displayDep printed', function () {
+    eq(E.displayDep({ min: 610, estimated: false }), { text: '10:10', min: 610 });
+  });
+
+  test('alias resolves to canonical id', function () {
+    var stop = {
+      id: '수산', aliases: ['수산', '수산리앞'],
+      lat: 34.0, lng: 128.0, located: true
+    };
+    var index = E.indexStopsByName([stop]);
+    eq(index['수산'] === stop, true);
+    eq(index['수산리앞'] === stop, true);
+    eq(E.expandTrip(
+      { times: ['10:00'] }, { stops: ['수산리앞'] }, index
+    ), [{ stop: '수산', min: 600, estimated: false }]);
+  });
+
+  test('unknown stop throws', function () {
+    var caught = null;
+    try {
+      E.expandTrip({ times: ['10:00'] }, { stops: ['Missing'] }, E.indexStopsByName([]));
+    } catch (err) {
+      caught = err;
+    }
+    eq(caught instanceof Error, true);
+    eq(caught.message.indexOf('Missing') !== -1, true);
+  });
+
+  test('duplicate alias throws', function () {
+    var first = locatedStop('A', 34.0, 128.0);
+    var second = locatedStop('B', 35.0, 128.0);
+    first.aliases.push('Shared');
+    second.aliases.push('Shared');
+    var caught = null;
+    try {
+      E.indexStopsByName([first, second]);
+    } catch (err) {
+      caught = err;
+    }
+    eq(caught instanceof Error, true);
+  });
+
+  test('loop keeps every visit', function () {
+    eq(E.expandTrip(
+      { times: ['10:00', null, '10:20'] },
+      { stops: ['T', 'X', 'T'] },
+      E.indexStopsByName([
+        locatedStop('T', 34.0, 128.0),
+        locatedStop('X', 34.01, 128.0)
+      ])
+    ), [
+      { stop: 'T', min: 600, estimated: false },
+      { stop: 'X', min: 610, estimated: true },
+      { stop: 'T', min: 620, estimated: false }
+    ]);
+  });
+
+  test('zero distance falls back to index', function () {
+    eq(E.expandTrip(
+      { times: ['10:00', null, '10:21'] },
+      { stops: ['A', 'B', 'C'] },
+      E.indexStopsByName([
+        locatedStop('A', 34.0, 128.0),
+        locatedStop('B', 34.0, 128.0),
+        locatedStop('C', 34.0, 128.0)
+      ])
+    )[1], { stop: 'B', min: 611, estimated: true });
+  });
+
+  test('each printed interval interpolates separately', function () {
+    var stops = distanceStops();
+    stops.push({ id: 'D', aliases: ['D'], lat: null, lng: null, located: false });
+    stops.push(locatedStop('E', 34.1, 128.0));
+    eq(E.expandTrip(
+      { times: ['10:00', null, '10:31', null, '10:52'] },
+      { stops: ['A', 'B', 'C', 'D', 'E'] },
+      E.indexStopsByName(stops)
+    ), [
+      { stop: 'A', min: 600, estimated: false },
+      { stop: 'B', min: 610, estimated: true },
+      { stop: 'C', min: 631, estimated: false },
+      { stop: 'D', min: 642, estimated: true },
+      { stop: 'E', min: 652, estimated: false }
+    ]);
+  });
+
+  test('distanceKm uses haversine kilometers', function () {
+    eq(E.distanceKm({ lat: 34.0, lng: 128.0 }, { lat: 34.0, lng: 128.0 }), 0);
+    eq(Math.abs(E.distanceKm({ lat: 0, lng: 0 }, { lat: 0, lng: 90 }) - 10007.543398) < 0.000001, true);
+  });
+
   // ---- runner: stops at the first failure ----
   for (var i = 0; i < tests.length; i++) {
     try {

@@ -20,5 +20,96 @@
     return pad2(h) + ':' + pad2(m);
   }
 
-  window.NamhaeBus.engine = { toMin: toMin, fmt: fmt };
+  // Printed aliases resolve to the original, canonical stop objects.
+  function indexStopsByName(stops) {
+    var index = Object.create(null);
+    for (var i = 0; i < stops.length; i++) {
+      var stop = stops[i];
+      for (var j = 0; j < stop.aliases.length; j++) {
+        var alias = stop.aliases[j];
+        if (Object.prototype.hasOwnProperty.call(index, alias) && index[alias] !== stop) {
+          throw new Error('Duplicate stop alias: ' + alias);
+        }
+        index[alias] = stop;
+      }
+    }
+    return index;
+  }
+
+  function distanceKm(a, b) {
+    var radians = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * radians;
+    var dLng = (b.lng - a.lng) * radians;
+    var sinLat = Math.sin(dLat / 2);
+    var sinLng = Math.sin(dLng / 2);
+    var hav = sinLat * sinLat + Math.cos(a.lat * radians) * Math.cos(b.lat * radians) * sinLng * sinLng;
+    // Clamp floating point drift at the haversine domain boundaries.
+    hav = Math.max(0, Math.min(1, hav));
+    return 6371 * 2 * Math.atan2(Math.sqrt(hav), Math.sqrt(1 - hav));
+  }
+
+  function expandTrip(trip, pattern, stopsByName) {
+    var stops = [];
+    var visits = [];
+    var i;
+    for (i = 0; i < pattern.stops.length; i++) {
+      var name = pattern.stops[i];
+      if (!Object.prototype.hasOwnProperty.call(stopsByName, name)) {
+        throw new Error('Unknown stop: ' + name);
+      }
+      var stop = stopsByName[name];
+      var estimated = trip.times[i] === null;
+      stops.push(stop);
+      visits.push({
+        stop: stop.id,
+        min: estimated ? null : toMin(trip.times[i]),
+        estimated: estimated
+      });
+    }
+
+    // Every untimed run has printed visits on both sides.
+    var start = 0;
+    for (var end = 1; end < visits.length; end++) {
+      if (visits[end].estimated) continue;
+      if (end > start + 1) {
+        var useDistance = true;
+        for (i = start; i <= end; i++) {
+          if (!stops[i].located) useDistance = false;
+        }
+
+        var distances = [0];
+        var total = 0;
+        if (useDistance) {
+          for (i = start + 1; i <= end; i++) {
+            total += distanceKm(stops[i - 1], stops[i]);
+            distances.push(total);
+          }
+        }
+        useDistance = useDistance && total > 0;
+
+        var ta = visits[start].min;
+        var tb = visits[end].min;
+        for (i = start + 1; i < end; i++) {
+          var fraction = useDistance ? distances[i - start] / total : (i - start) / (end - start);
+          visits[i].min = Math.round(ta + (tb - ta) * fraction);
+        }
+      }
+      start = end;
+    }
+    return visits;
+  }
+
+  function displayDep(visit) {
+    var min = visit.estimated ? visit.min - 2 : visit.min;
+    return { text: (visit.estimated ? '약 ' : '') + fmt(min), min: min };
+  }
+
+  window.NamhaeBus.engine = {
+    toMin: toMin,
+    fmt: fmt,
+    indexStopsByName: indexStopsByName,
+    distanceKm: distanceKm,
+    expandTrip: expandTrip,
+    displayDep: displayDep
+  };
 })();
