@@ -7,6 +7,7 @@
 <body>
 <div id="result">NOT RUN</div>
 <script src="../src/engine.js"></script>
+<script src="../build/data.js"></script>
 <script>
 (function () {
   var E = (window.NamhaeBus && window.NamhaeBus.engine) || {};
@@ -168,6 +169,208 @@
   test('distanceKm uses haversine kilometers', function () {
     eq(E.distanceKm({ lat: 34.0, lng: 128.0 }, { lat: 34.0, lng: 128.0 }), 0);
     eq(Math.abs(E.distanceKm({ lat: 0, lng: 0 }, { lat: 0, lng: 90 }) - 10007.543398) < 0.000001, true);
+  });
+
+  function journeyIndex(patterns, trips) {
+    var names = Object.create(null);
+    var stops = [];
+    Object.keys(patterns).forEach(function (id) {
+      patterns[id].stops.forEach(function (name) {
+        if (!names[name]) {
+          names[name] = true;
+          stops.push({ id: name, aliases: [name], located: false, lat: null, lng: null });
+        }
+      });
+    });
+    return E.buildIndex({ patterns: patterns, trips: trips }, stops);
+  }
+
+  test('direct', function () {
+    var index = journeyIndex({ p: { route: '1', line: 'test', stops: ['A', 'B', 'C'] } }, [
+      { pattern: 'p', times: ['09:00', '09:10', '09:20'] }
+    ]);
+    var journeys = E.findJourneys(index, 'A', 'C', 540);
+    eq(journeys, [{
+      legs: [{ route: '1', pattern: 'p',
+        from: { stop: 'A', min: 540, estimated: false },
+        to: { stop: 'C', min: 560, estimated: false } }],
+      dep: { stop: 'A', min: 540, estimated: false },
+      arr: { stop: 'C', min: 560, estimated: false }
+    }]);
+    eq(journeys[0].dep === journeys[0].legs[0].from, true);
+    eq(journeys[0].arr === journeys[0].legs[0].to, true);
+    eq(index.stopsById.A === index.stopsByName.A, true);
+    eq(index.trips[0].tripIndex, 0);
+    eq(index.trips[0].line, 'test');
+  });
+
+  test('wrong direction', function () {
+    var index = journeyIndex({ p: { route: '1', stops: ['C', 'A'] } }, [
+      { pattern: 'p', times: ['09:00', '09:20'] }
+    ]);
+    eq(E.findJourneys(index, 'A', 'C', 0), []);
+  });
+
+  test('loop route', function () {
+    var index = journeyIndex({ p: { route: '1', stops: ['T', 'X', 'Y', 'T'] } }, [
+      { pattern: 'p', times: ['09:00', '09:10', '09:20', '09:30'] }
+    ]);
+    var inbound = E.findJourneys(index, 'X', 'T', 0);
+    var outbound = E.findJourneys(index, 'T', 'X', 0);
+    eq(inbound.length, 1);
+    eq(inbound[0].arr.min, 570);
+    eq(outbound.length, 1);
+    eq(outbound[0].dep.min, 540);
+  });
+
+  function transferIndex(secondDeparture) {
+    return journeyIndex({
+      a: { route: '1', stops: ['A', 'T'] },
+      b: { route: '2', stops: ['T', 'C'] }
+    }, [
+      { pattern: 'a', times: ['09:45', '10:00'] },
+      { pattern: 'b', times: [secondDeparture, '10:20'] }
+    ]);
+  }
+
+  test('transfer 5 min', function () {
+    var journeys = E.findJourneys(transferIndex('10:05'), 'A', 'C', 0);
+    eq(journeys.length, 1);
+    eq(journeys[0].legs.map(function (leg) { return leg.route; }), ['1', '2']);
+    eq(journeys[0].legs[0].to, { stop: 'T', min: 600, estimated: false });
+    eq(journeys[0].legs[1].from, { stop: 'T', min: 605, estimated: false });
+    eq(journeys[0].dep === journeys[0].legs[0].from, true);
+    eq(journeys[0].arr === journeys[0].legs[1].to, true);
+    eq(E.findJourneys(transferIndex('10:04'), 'A', 'C', 0), []);
+    eq(E.findJourneys(transferIndex('10:04'), 'A', 'C', 0, { transferMin: 4 }).length, 1);
+    eq(E.findJourneys(transferIndex('10:05'), 'A', 'C', 0, { transferMin: 6 }), []);
+  });
+
+  test('transfer only at printed', function () {
+    var patterns = {
+      a: { route: '1', stops: ['A', 'T', 'X'] },
+      b: { route: '2', stops: ['Y', 'T', 'C'] }
+    };
+    eq(E.findJourneys(journeyIndex(patterns, [
+      { pattern: 'a', times: ['09:50', null, '10:10'] },
+      { pattern: 'b', times: ['10:00', '10:05', '10:20'] }
+    ]), 'A', 'C', 0), []);
+    eq(E.findJourneys(journeyIndex(patterns, [
+      { pattern: 'a', times: ['09:50', '10:00', '10:10'] },
+      { pattern: 'b', times: ['10:00', null, '10:20'] }
+    ]), 'A', 'C', 0), []);
+  });
+
+  test('same stop', function () {
+    var index = transferIndex('10:05');
+    eq(E.findJourneys(index, 'A', 'A', 0), []);
+    index.stopsByName.Alias = index.stopsById.A;
+    eq(E.findJourneys(index, 'Alias', 'A', 0), []);
+  });
+
+  test('after filter', function () {
+    var index = journeyIndex({ p: { route: '1', stops: ['X', 'A', 'C'] } }, [
+      { pattern: 'p', times: ['09:50', null, '10:10'] }
+    ]);
+    eq(E.findJourneys(index, 'A', 'C', 598).length, 1);
+    eq(E.findJourneys(index, 'A', 'C', 599), []);
+    eq(E.findJourneys(index, 'X', 'C', 590).length, 1);
+    eq(E.findJourneys(index, 'X', 'C', 591), []);
+    eq(E.findJourneys(transferIndex('10:05'), 'A', 'C', 585).length, 1);
+    eq(E.findJourneys(transferIndex('10:05'), 'A', 'C', 586), []);
+    var estimatedTransfer = journeyIndex({
+      a: { route: '1', stops: ['X', 'A', 'T'] },
+      b: { route: '2', stops: ['T', 'C'] }
+    }, [
+      { pattern: 'a', times: ['09:40', null, '10:00'] },
+      { pattern: 'b', times: ['10:05', '10:20'] }
+    ]);
+    eq(E.findJourneys(estimatedTransfer, 'A', 'C', 588).length, 1);
+    eq(E.findJourneys(estimatedTransfer, 'A', 'C', 589), []);
+  });
+
+  test('loop pairs prefer earliest arrival then latest departure', function () {
+    var index = journeyIndex({ p: { route: '1', stops: ['A', 'A', 'C', 'C'] } }, [
+      { pattern: 'p', times: ['09:00', '09:05', '09:20', '09:30'] }
+    ]);
+    var journeys = E.findJourneys(index, 'A', 'C', 0);
+    eq(journeys.length, 1);
+    eq([journeys[0].dep.min, journeys[0].arr.min], [545, 560]);
+  });
+
+  test('deduplicate first trip by arrival then departure then leg count', function () {
+    var patterns = {
+      a: { route: '1', stops: ['A', 'T', 'A', 'U', 'C'] },
+      b: { route: '2', stops: ['T', 'C'] },
+      c: { route: '3', stops: ['U', 'C'] }
+    };
+    function search(arrival) {
+      return E.findJourneys(journeyIndex(patterns, [
+        { pattern: 'a', times: ['09:00', '09:10', '09:20', '09:30', '10:00'] },
+        { pattern: 'b', times: ['09:15', arrival] },
+        { pattern: 'c', times: ['09:35', arrival] }
+      ]), 'A', 'C', 0);
+    }
+    var faster = search('09:50');
+    eq(faster.length, 1);
+    eq([faster[0].dep.min, faster[0].arr.min, faster[0].legs.length], [560, 590, 2]);
+    eq(faster[0].legs[1].route, '3');
+    var tied = search('10:00');
+    eq(tied.length, 1);
+    eq([tied[0].dep.min, tied[0].arr.min, tied[0].legs.length], [560, 600, 1]);
+  });
+
+  test('order and limit keep distinct trips of the same pattern', function () {
+    var trips = [
+      { pattern: 'p', times: ['09:00', '10:00'] },
+      { pattern: 'p', times: ['09:10', '10:00'] },
+      { pattern: 'p', times: ['09:05', '09:50'] }
+    ];
+    for (var i = 0; i < 7; i++) trips.push({ pattern: 'p', times: ['09:00', '10:10'] });
+    var index = journeyIndex({ p: { route: '1', stops: ['A', 'C'] } }, trips);
+    eq(E.findJourneys(index, 'A', 'C', 0).length, 8);
+    eq(E.findJourneys(index, 'A', 'C', 0, { limit: 2 }).map(function (j) {
+      return [j.dep.min, j.arr.min];
+    }), [[545, 590], [550, 600]]);
+    eq(E.findJourneys(index, 'A', 'C', 0, { limit: 0 }), []);
+  });
+
+  test('canonical ids need not be printed aliases', function () {
+    var index = E.buildIndex({
+      patterns: { p: { route: '1', stops: ['Printed A', 'Printed C'] } },
+      trips: [{ pattern: 'p', times: ['09:00', '09:30'] }]
+    }, [
+      { id: 'A', aliases: ['Printed A'], located: false },
+      { id: 'C', aliases: ['Printed C'], located: false }
+    ]);
+    var journeys = E.findJourneys(index, 'A', 'C', 0);
+    eq(journeys.length, 1);
+    eq(E.findJourneys(index, 'Printed A', 'Printed C', 0), journeys);
+    eq([journeys[0].dep.stop, journeys[0].arr.stop], ['A', 'C']);
+  });
+
+  function realIndex() {
+    if (!window.NAMHAE_DATA) throw new Error('NAMHAE_DATA missing: run scripts/emit_data_js.py');
+    return E.buildIndex(window.NAMHAE_DATA.timetables, window.NAMHAE_DATA.stops);
+  }
+
+  test('real data: 남해공용터미널 → 상주', function () {
+    var journeys = E.findJourneys(realIndex(), '남해공용터미널', '상주', E.toMin('16:20'));
+    eq(journeys.length > 0, true);
+    eq([E.fmt(journeys[0].dep.min), E.fmt(journeys[0].arr.min)], ['16:45', '17:14']);
+    eq(journeys[0].legs.length, 1);
+    eq(journeys[0].legs[0].route, '501');
+  });
+
+  test('alias endpoints', function () {
+    var index = realIndex();
+    var canonical = E.findJourneys(index, '수산', '지족', 0);
+    eq(canonical.length > 0, true);
+    eq(E.findJourneys(index, '수산리앞', '지족', 0), canonical);
+    var inbound = E.findJourneys(index, '지족', '수산', 0);
+    eq(inbound.length > 0, true);
+    eq(E.findJourneys(index, '지족', '수산리앞', 0), inbound);
+    eq(E.findJourneys(index, '수산리앞', '수산', 0), []);
   });
 
   // ---- runner: stops at the first failure ----

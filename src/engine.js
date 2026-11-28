@@ -104,12 +104,103 @@
     return { text: (visit.estimated ? '약 ' : '') + fmt(min), min: min };
   }
 
+  function buildIndex(timetables, stops) {
+    var stopsByName = indexStopsByName(stops);
+    var stopsById = Object.create(null);
+    for (var i = 0; i < stops.length; i++) {
+      stopsById[stops[i].id] = stops[i];
+    }
+    var trips = timetables.trips.map(function (trip, tripIndex) {
+      var pattern = timetables.patterns[trip.pattern];
+      return {
+        tripIndex: tripIndex,
+        pattern: trip.pattern,
+        route: pattern.route,
+        line: pattern.line,
+        visits: expandTrip(trip, pattern, stopsByName)
+      };
+    });
+    return { stopsByName: stopsByName, stopsById: stopsById, trips: trips };
+  }
+
+  function resolveStopId(index, name) {
+    var stop = index.stopsById[name] || index.stopsByName[name];
+    return stop ? stop.id : null;
+  }
+
+  function compareJourneys(a, b) {
+    return a.arr.min - b.arr.min || b.dep.min - a.dep.min || a.legs.length - b.legs.length;
+  }
+
+  function makeLeg(trip, from, to) {
+    return { route: trip.route, pattern: trip.pattern, from: from, to: to };
+  }
+
+  function makeJourney(legs) {
+    return { legs: legs, dep: legs[0].from, arr: legs[legs.length - 1].to };
+  }
+
+  function findJourneys(index, from, to, afterMin, opts) {
+    from = resolveStopId(index, from);
+    to = resolveStopId(index, to);
+    if (from === null || to === null || from === to) return [];
+    opts = opts || {};
+    var transferMin = opts.transferMin === undefined ? 5 : opts.transferMin;
+    var limit = opts.limit === undefined ? 8 : opts.limit;
+    var journeys = [];
+
+    index.trips.forEach(function (tripA) {
+      // Keep only the best allowed journey starting on this particular trip.
+      var best = null;
+      function consider(legs) {
+        var journey = makeJourney(legs);
+        if (best === null || compareJourneys(journey, best) < 0) best = journey;
+      }
+
+      var visitsA = tripA.visits;
+      for (var i = 0; i < visitsA.length; i++) {
+        var departure = visitsA[i];
+        if (departure.stop !== from || displayDep(departure).min < afterMin) continue;
+        for (var k = i + 1; k < visitsA.length; k++) {
+          var arrival = visitsA[k];
+          if (arrival.stop === to) {
+            consider([makeLeg(tripA, departure, arrival)]);
+          }
+          if (arrival.estimated || arrival.stop === from || arrival.stop === to) continue;
+
+          for (var b = 0; b < index.trips.length; b++) {
+            var tripB = index.trips[b];
+            if (tripB.tripIndex === tripA.tripIndex) continue;
+            var visitsB = tripB.visits;
+            for (var m = 0; m < visitsB.length; m++) {
+              var transferDeparture = visitsB[m];
+              if (transferDeparture.stop !== arrival.stop || transferDeparture.estimated ||
+                  transferDeparture.min < arrival.min + transferMin) continue;
+              for (var n = m + 1; n < visitsB.length; n++) {
+                if (visitsB[n].stop !== to) continue;
+                consider([
+                  makeLeg(tripA, departure, arrival),
+                  makeLeg(tripB, transferDeparture, visitsB[n])
+                ]);
+              }
+            }
+          }
+        }
+      }
+      if (best !== null) journeys.push(best);
+    });
+    journeys.sort(compareJourneys);
+    return journeys.slice(0, limit);
+  }
+
   window.NamhaeBus.engine = {
     toMin: toMin,
     fmt: fmt,
     indexStopsByName: indexStopsByName,
     distanceKm: distanceKm,
     expandTrip: expandTrip,
-    displayDep: displayDep
+    displayDep: displayDep,
+    buildIndex: buildIndex,
+    findJourneys: findJourneys
   };
 })();
