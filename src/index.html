@@ -1,0 +1,195 @@
+<title>남해 버스 지도</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Phone: map above planner. Desktop: 380px planner beside a full-height map. */
+  :root {
+    --bg: #f3f7f8;
+    --surface: #ffffff;
+    --fg: #19393f;
+    --muted: #536b72;
+    --line: #c5d4d8;
+    --accent: #006b78;
+    --font-ui: 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-time: 'Noto Sans KR', system-ui, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #16292f; --surface: #20373e; --fg: #edf5f5;
+      --muted: #b1c7cc; --line: #476169; --accent: #88d6dc;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #16292f; --surface: #20373e; --fg: #edf5f5;
+    --muted: #b1c7cc; --line: #476169; --accent: #88d6dc;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.6 var(--font-ui); }
+  [hidden] { display: none !important; }
+  ::selection { background: var(--accent); color: var(--surface); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  button, input { font: inherit; color: inherit; }
+  button { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { color: var(--muted); cursor: wait; }
+  input { width: 100%; min-width: 0; min-height: 46px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); caret-color: var(--accent); }
+  input::placeholder { color: var(--muted); opacity: 1; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 23px; letter-spacing: -0.025em; }
+  h2 { font-size: 17px; letter-spacing: -0.02em; }
+  ol, ul { margin: 0; padding: 0; list-style: none; }
+  .app { height: 100%; min-width: 0; display: grid; grid-template-rows: 45% minmax(0, 1fr); }
+  .map-area { position: relative; min-width: 0; min-height: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+  #map { width: 100%; height: 100%; background: var(--bg); }
+  .map-caption { position: absolute; z-index: 800; top: 12px; left: 12px; right: 64px; width: fit-content; max-width: calc(100% - 76px); padding: 5px 9px; background: var(--surface); color: var(--muted); border-radius: 4px; font-size: 12px; pointer-events: none; }
+  .map-tools { position: absolute; z-index: 800; bottom: 25px; right: 12px; display: grid; gap: 6px; }
+  .panel { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-color: var(--line) var(--bg); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px max(24px, env(safe-area-inset-bottom, 0px)); }
+  .subtitle, .muted, .estimated { color: var(--muted); }
+  .subtitle { margin-top: 3px; font-size: 13px; }
+  .planner { margin-top: 20px; }
+  .stop-fields { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); gap: 8px; align-items: end; }
+  .field { min-width: 0; display: grid; gap: 4px; }
+  .field label { font-size: 12px; font-weight: 700; color: var(--muted); }
+  #from-field { grid-column: 1; grid-row: 1; }
+  #to-field { grid-column: 3; grid-row: 1; }
+  #swap-stops { grid-column: 2; grid-row: 1; font-size: 23px; padding-inline: 8px; height: 46px; }
+  .time-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; margin-top: 12px; }
+  #departure-time, .time { font-family: var(--font-time); font-variant-numeric: tabular-nums; }
+  .notice { margin-top: 10px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .results { margin-top: 26px; }
+  .results-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  #result-count { color: var(--muted); font-size: 12px; }
+  #result-status { margin-top: 10px; }
+  .journey { padding-block: 14px; border-bottom: 1px solid var(--line); }
+  .journey-times { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
+  .journey-route { margin-top: 3px; overflow-wrap: anywhere; }
+  .journey-duration { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .journey-notes { margin-top: 7px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .journey-notes li + li { margin-top: 5px; }
+  .last-buses { margin-top: 20px; display: grid; gap: 12px; }
+  .last-outbound { background: var(--surface); border: 1px solid var(--accent); border-radius: 6px; padding: 12px; }
+  .last-return { padding-inline: 1px; }
+  .last-buses h2 { font-size: 14px; margin-bottom: 6px; }
+  .last-buses .journey { border: 0; padding-block: 4px; }
+  .last-buses .journey-times, #tomorrow-first .journey-times { font-size: 18px; }
+  .early-warning { color: var(--accent); font-size: 12px; font-weight: 700; margin-top: 4px; }
+  .direct-label { font-size: 12px; font-weight: 700; margin-top: 10px; }
+  #tomorrow-first { margin-top: 14px; }
+  .sources { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+  .sources h2 { font-size: 12px; margin-bottom: 6px; }
+  .sources p, .sources ul { margin-top: 9px; }
+  .sources li + li { margin-top: 6px; }
+  .phone { user-select: text; white-space: nowrap; }
+  .popup-name { font-size: 16px; }
+  .popup-lines { color: var(--muted); font-size: 12px; margin-block: 4px 10px; }
+  .popup-actions { display: flex; gap: 6px; margin-bottom: 10px; }
+  @media (min-width: 900px) {
+    .app { grid-template-rows: minmax(0, 1fr); grid-template-columns: 380px minmax(0, 1fr); }
+    .panel { grid-row: 1; grid-column: 1; padding-block-start: 28px; }
+    .map-area { grid-row: 1; grid-column: 2; border-bottom: 0; border-left: 1px solid var(--line); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+  }
+
+  /* Leaflet 1.9.4 essentials, inlined for the Artifact stylesheet policy. */
+  .leaflet-container { overflow: hidden; position: relative; outline-offset: -3px; -webkit-tap-highlight-color: var(--line); font: 13px/1.5 var(--font-ui); touch-action: none; }
+  .leaflet-pane, .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-tile-container, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-zoom-box, .leaflet-image-layer, .leaflet-layer { position: absolute; left: 0; top: 0; }
+  .leaflet-container img.leaflet-tile { max-width: none !important; max-height: none !important; width: 256px; padding: 0; }
+  .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow { user-select: none; -webkit-user-drag: none; }
+  .leaflet-tile { filter: inherit; visibility: hidden; }
+  .leaflet-tile-loaded { visibility: inherit; }
+  .leaflet-container .leaflet-overlay-pane svg { max-width: none !important; max-height: none !important; }
+  .leaflet-pane { z-index: 400; }
+  .leaflet-tile-pane { z-index: 200; }
+  .leaflet-overlay-pane { z-index: 400; }
+  .leaflet-shadow-pane { z-index: 500; }
+  .leaflet-marker-pane { z-index: 600; }
+  .leaflet-tooltip-pane { z-index: 650; }
+  .leaflet-popup-pane { z-index: 700; }
+  .leaflet-map-pane canvas { z-index: 100; }
+  .leaflet-map-pane svg { z-index: 200; }
+  .leaflet-zoom-animated { transform-origin: 0 0; }
+  .leaflet-zoom-anim .leaflet-zoom-animated { transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1); }
+  .leaflet-zoom-anim .leaflet-tile, .leaflet-pan-anim .leaflet-tile { transition: none; }
+  .leaflet-zoom-anim .leaflet-zoom-hide { visibility: hidden; }
+  .leaflet-interactive { cursor: pointer; }
+  .leaflet-grab { cursor: grab; }
+  .leaflet-dragging .leaflet-grab, .leaflet-dragging .leaflet-interactive { cursor: grabbing; }
+  .leaflet-pane > svg path { pointer-events: none; }
+  .leaflet-pane > svg path.leaflet-interactive { pointer-events: auto; }
+  .leaflet-control { position: relative; z-index: 800; pointer-events: auto; float: left; clear: both; }
+  .leaflet-top, .leaflet-bottom { position: absolute; z-index: 1000; pointer-events: none; }
+  .leaflet-top { top: 0; } .leaflet-right { right: 0; } .leaflet-bottom { bottom: 0; } .leaflet-left { left: 0; }
+  .leaflet-right .leaflet-control { float: right; }
+  .leaflet-top .leaflet-control { margin-top: 12px; }
+  .leaflet-bottom .leaflet-control { margin-bottom: 8px; }
+  .leaflet-left .leaflet-control { margin-left: 12px; }
+  .leaflet-right .leaflet-control { margin-right: 12px; }
+  .leaflet-bar { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface); }
+  .leaflet-bar a { display: block; width: 42px; height: 42px; line-height: 42px; text-align: center; background: var(--surface); color: var(--fg); text-decoration: none; font-size: 24px; }
+  .leaflet-bar a + a { border-top: 1px solid var(--line); }
+  .leaflet-bar a:hover { background: var(--bg); }
+  .leaflet-bar a.leaflet-disabled { color: var(--muted); cursor: default; }
+  .leaflet-container .leaflet-control-attribution { margin: 0; padding: 2px 6px; background: var(--surface); color: var(--muted); font-size: 10px; max-width: 100%; }
+  .leaflet-popup { position: absolute; text-align: center; margin-bottom: 20px; }
+  .leaflet-popup-content-wrapper { padding: 1px; text-align: left; border-radius: 8px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
+  .leaflet-popup-content { margin: 16px 24px 16px 16px; min-width: 190px; max-width: 250px; overflow-wrap: anywhere; }
+  .leaflet-container a.leaflet-popup-close-button { position: absolute; top: 0; right: 0; width: 30px; height: 30px; font-size: 22px; color: var(--muted); text-align: center; text-decoration: none; }
+  .leaflet-popup-tip-container { width: 40px; height: 20px; position: absolute; left: 50%; margin-top: -1px; margin-left: -20px; overflow: hidden; pointer-events: none; }
+  .leaflet-popup-tip { width: 17px; height: 17px; padding: 1px; margin: -10px auto 0; transform: rotate(45deg); background: var(--surface); border: 1px solid var(--line); }
+  .leaflet-tooltip { position: absolute; padding: 3px 7px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; font-size: 12px; pointer-events: none; user-select: none; }
+  .leaflet-div-icon { background: var(--surface); border: 1px solid var(--line); }
+  .leaflet-container .leaflet-control-attribution a { color: var(--accent); }
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<main id="bus-app" class="app" lang="ko">
+  <section class="map-area" aria-label="버스 노선 지도">
+    <div id="map" role="region" aria-label="정류장을 눌러 출발과 도착을 고르는 지도"></div>
+    <p id="map-caption" class="map-caption">정류장을 눌러 출발·도착 선택</p>
+    <div class="map-tools">
+      <button id="locate-me" type="button" hidden>📍 내 위치</button>
+      <button id="fit-map" type="button">전체 노선</button>
+    </div>
+  </section>
+  <section id="planner-panel" class="panel" aria-label="버스 경로 찾기">
+    <header><h1>남해 버스 지도</h1><p class="subtitle">상주·미조선과 창선선 · 한 번까지 갈아타기</p></header>
+    <form id="planner" class="planner">
+      <div class="stop-fields">
+        <div id="from-field" class="field"><label for="from-stop">출발 정류장</label><input id="from-stop" list="stop-options" value="남해공용터미널" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done"></div>
+        <button id="swap-stops" type="button" aria-label="출발과 도착 바꾸기">⇅</button>
+        <div id="to-field" class="field"><label for="to-stop">도착 정류장</label><input id="to-stop" list="stop-options" value="상주" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done"></div>
+      </div>
+      <datalist id="stop-options"></datalist>
+      <div class="time-row"><div class="field"><label for="departure-time">출발 시각 · 한국 시간</label><input id="departure-time" type="time" required></div><button id="time-now" type="button">지금</button></div>
+      <p id="selection-notice" class="notice" hidden></p>
+      <p id="location-notice" class="notice" role="status" hidden></p>
+      <p id="map-notice" class="notice" role="status" hidden></p>
+    </form>
+    <section id="results" class="results" aria-labelledby="results-title" aria-live="polite" aria-atomic="true">
+      <div class="results-heading"><h2 id="results-title">탈 수 있는 버스</h2><span id="result-count"></span></div>
+      <p id="result-status" hidden></p>
+      <ol id="journey-list"></ol>
+      <div id="tomorrow-first" hidden></div>
+      <div id="last-buses" class="last-buses" hidden>
+        <section id="last-outbound" class="last-outbound" aria-label="오늘 마지막 버스"></section>
+        <section id="last-return" class="last-return" aria-label="돌아오는 막차"></section>
+      </div>
+    </section>
+    <footer class="sources"><h2>시간표와 안내</h2><ul id="source-list"></ul>
+      <p>계절별로 시간이 바뀔 수 있어요 · 문의 남흥여객 <span class="phone">055-863-3506</span></p>
+      <p>국토교통부 전국 버스정류장 위치정보 (2026-11-09)</p>
+      <p>시간표에 없는 시각은 ‘약’으로 표시해요. 추정 출발은 2분 일찍 안내해요. 실시간 도착 정보가 아니에요.</p>
+      <ul id="all-notes"></ul>
+      <p id="osm-attribution" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
+    </footer>
+  </section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>/*DATA*/</script>
+<script>/*ENGINE*/</script>
+<script>/*APP*/</script>
