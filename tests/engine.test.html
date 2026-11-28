@@ -459,6 +459,63 @@
     eq(last.direct.dep.min, 1200);
   });
 
+  test('direct last bus survives a faster transfer from the same trip', function () {
+    var index = journeyIndex({
+      X: { route: 'X', stops: ['A', 'T', 'C'] },
+      Y: { route: 'Y', stops: ['T', 'C'] }
+    }, [
+      { pattern: 'X', times: ['20:00', '20:10', '21:00'] },
+      { pattern: 'Y', times: ['20:20', '20:40'] }
+    ]);
+    var journeys = E.findJourneys(index, 'A', 'C', 0);
+    eq(journeys.length, 1);
+    eq(journeys[0].legs.map(function (leg) { return leg.route; }), ['X', 'Y']);
+    eq([journeys[0].dep.min, journeys[0].arr.min], [1200, 1240]);
+    var last = E.lastJourneys(index, 'A', 'C');
+    eq([last.direct.dep.min, last.direct.arr.min, last.direct.legs.length], [1200, 1260, 1]);
+    eq(last.direct.legs[0].pattern, 'X');
+    eq([last.overall.dep.min, last.overall.arr.min, last.overall.legs.length], [1200, 1240, 2]);
+  });
+
+  test('estimated departure ordered by shown time', function () {
+    var index = journeyIndex({
+      P: { route: 'P', stops: ['A', 'C'] },
+      Q: { route: 'Q', stops: ['B', 'A', 'C'] }
+    }, [
+      { pattern: 'P', times: ['20:00', '20:30'] },
+      { pattern: 'Q', times: ['19:40', null, '20:22'] }
+    ]);
+    eq(index.trips[1].visits[1], { stop: 'A', min: 1201, estimated: true });
+    eq(E.displayDep(index.trips[1].visits[1]), { text: '약 19:59', min: 1199 });
+    var last = E.lastJourneys(index, 'A', 'C');
+    eq(last.overall.legs[0].pattern, 'P');
+    eq(last.direct.legs[0].pattern, 'P');
+    eq(last.overall.dep, { stop: 'A', min: 1200, estimated: false });
+    var first = E.firstJourney(index, 'A', 'C');
+    eq(first.legs[0].pattern, 'Q');
+    eq(first.dep, { stop: 'A', min: 1201, estimated: true });
+  });
+
+  test('direct only option', function () {
+    var index = journeyIndex({
+      X: { route: 'X', stops: ['A', 'T'] },
+      Y: { route: 'Y', stops: ['T', 'C'] },
+      Z: { route: 'Z', stops: ['A', 'C'] }
+    }, [
+      { pattern: 'X', times: ['20:00', '20:10'] },
+      { pattern: 'Y', times: ['20:20', '20:40'] },
+      { pattern: 'Z', times: ['19:50', '21:00'] }
+    ]);
+    var defaults = E.findJourneys(index, 'A', 'C', 0);
+    eq(defaults.map(function (journey) { return journey.legs.length; }), [2, 1]);
+    eq(E.findJourneys(index, 'A', 'C', 0, { maxTransfers: 1 }), defaults);
+    var direct = E.findJourneys(index, 'A', 'C', 0, { maxTransfers: 0 });
+    eq(direct.length, 1);
+    eq(direct[0].legs.length, 1);
+    eq(direct[0].legs[0].pattern, 'Z');
+    eq([direct[0].dep.min, direct[0].arr.min], [1190, 1260]);
+  });
+
   // ---- runner: stops at the first failure ----
   for (var i = 0; i < tests.length; i++) {
     try {
