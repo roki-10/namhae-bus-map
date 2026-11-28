@@ -175,6 +175,40 @@ class BuildStopsTest(unittest.TestCase):
         ], ["동명", "누락"])
         self.assertFalse(next(s for s in result if s["id"] == "동명")["located"])
 
+    def test_tie_prefers_namhae_cluster(self):
+        # Both centers lie between the neighbors, making their route sums
+        # almost equal. The Sacheon center on the straight path scores best.
+        result = self.build([
+            ("이전", 34.70, 128.00), ("다음", 34.72, 128.00),
+            ("동명", 34.705, 128.000, "경상남도 사천시"),
+            ("동명", 34.715, 128.001, "경상남도 남해군"),
+        ], ["이전", "동명", "다음"])
+        stop = next(s for s in result if s["id"] == "동명")
+        self.assertTrue(stop["located"])
+        self.assertEqual((stop["lat"], stop["lng"]), (34.715, 128.001))
+
+    def test_wide_tie_is_unlocated(self):
+        # Centers are about 1.1 km apart with near-equal route sums.
+        result = self.build([
+            ("이전", 34.70, 128.00), ("다음", 34.72, 128.00),
+            ("동명", 34.705, 128.000), ("동명", 34.715, 128.001),
+        ], ["이전", "동명", "다음"])
+        stop = next(s for s in result if s["id"] == "동명")
+        self.assertFalse(stop["located"])
+        self.assertIsNone(stop["lat"])
+        self.assertIsNone(stop["lng"])
+
+    def test_compact_tie_picks_best(self):
+        # Centers are >300 m apart (two clusters) but <500 m apart. The
+        # northern one has a slightly shorter route sum and must win.
+        result = self.build([
+            ("이전", 34.70, 128.00), ("다음", 34.72, 128.00),
+            ("동명", 34.708, 128.001), ("동명", 34.712, 128.000),
+        ], ["이전", "동명", "다음"])
+        stop = next(s for s in result if s["id"] == "동명")
+        self.assertTrue(stop["located"])
+        self.assertEqual((stop["lat"], stop["lng"]), (34.712, 128.0))
+
     def test_region_qualified_names_stay_separate(self):
         result = self.build([
             ("초양", 34.82, 127.93), ("초양", 34.92, 128.04),

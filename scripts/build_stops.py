@@ -13,10 +13,16 @@ import math
 from collections import Counter, defaultdict
 from itertools import combinations
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 CITIES = {"경상남도 남해군", "경상남도 사천시"}
 EARTH_RADIUS_M = 6_371_000
+
+
+class _Candidate(NamedTuple):
+    point: tuple[float, float]
+    has_namhae: bool
 
 
 def distance(a, b):
@@ -38,15 +44,15 @@ def _clusters(points, threshold):
     groups = []
     for point in sorted(points):
         for group in groups:
-            if all(distance(point, other) <= threshold for other in group):
+            if all(distance(point.point, other.point) <= threshold for other in group):
                 group.append(point)
                 break
         else:
             groups.append([point])
-    return sorted((
-        math.fsum(p[0] for p in group) / len(group),
-        math.fsum(p[1] for p in group) / len(group),
-    ) for group in groups)
+    return sorted(_Candidate((
+        math.fsum(p.point[0] for p in group) / len(group),
+        math.fsum(p.point[1] for p in group) / len(group),
+    ), any(p.has_namhae for p in group)) for group in groups)
 
 
 def _read_candidates(csv_path, names):
@@ -65,7 +71,9 @@ def _read_candidates(csv_path, names):
                 continue
             if (all(math.isfinite(value) for value in point)
                     and -90 <= point[0] <= 90 and -180 <= point[1] <= 180):
-                rows_by_name[row["정류장명"]].append(point)
+                rows_by_name[row["정류장명"]].append(
+                    _Candidate(point, row["도시명"] == "경상남도 남해군")
+                )
     return rows_by_name
 
 
@@ -92,32 +100,45 @@ def _neighbors(name, patterns, located):
     return neighbors
 
 
+def _choose_candidate(candidates, neighbors):
+    """Apply the 150 m score tie, operator preference, and 500 m span rules."""
+    scores = sorted((math.fsum(distance(candidate.point, neighbor) for neighbor in neighbors),
+                     candidate) for candidate in candidates)
+    tied = [(score, candidate) for score, candidate in scores
+            if score - scores[0][0] <= 150]
+    if any(candidate.has_namhae for _, candidate in tied):
+        tied = [(score, candidate) for score, candidate in tied if candidate.has_namhae]
+    if any(distance(a.point, b.point) > 500
+           for (_, a), (_, b) in combinations(tied, 2)):
+        return None
+    return tied[0][1].point
+
+
 def _locate(candidates, patterns):
-    located = {name: points[0] for name, points in candidates.items() if len(points) == 1}
+    located = {name: points[0].point for name, points in candidates.items() if len(points) == 1}
     ambiguous = sorted(name for name, points in candidates.items() if len(points) > 1)
     # Grow from unambiguous anchors, then refine using both final neighbors.
-    # Once names are located, each strict improvement reduces total adjacent
-    # route distance, so this finite coordinate-descent search terminates.
-    # Unanchored names and unresolved equal-distance ties remain unlocated.
+    # Preference can increase the raw score and a wide tie can remove an
+    # anchor, so the old strictly-decreasing-score assumption no longer holds.
+    # Detect a repeated state rather than looping forever on cyclic inputs.
+    seen = set()
     while True:
+        state = tuple(sorted(located.items()))
+        if state in seen:
+            raise ValueError("Candidate resolution did not converge: repeating route-neighbor state")
+        seen.add(state)
         changed = False
         for name in ambiguous:
             neighbors = _neighbors(name, patterns, located)
             if not neighbors:
                 continue
-            scores = sorted((math.fsum(distance(point, neighbor) for neighbor in neighbors),
-                             point) for point in candidates[name])
-            best_score, best = scores[0]
-            current = located.get(name)
-            if current is None:
-                if len(scores) > 1 and abs(scores[1][0] - best_score) <= 1e-6:
-                    continue
-            else:
-                current_score = math.fsum(distance(current, neighbor) for neighbor in neighbors)
-                if best == current or current_score - best_score <= 1e-6:
-                    continue
-            located[name] = best
-            changed = True
+            chosen = _choose_candidate(candidates[name], neighbors)
+            if chosen != located.get(name):
+                if chosen is None:
+                    del located[name]
+                else:
+                    located[name] = chosen
+                changed = True
         if not changed:
             return located
 
