@@ -39,7 +39,26 @@ def build(repo_root, out_path) -> str:
     return output
 
 
+def build_preview(repo_root, preview_path) -> str:
+    """Wrap the same built fragment in the Artifact viewer's document skeleton."""
+    fragment = build(repo_root, preview_path)
+    prefix = (
+        '<!doctype html><html><head><meta charset=utf8>'
+        '<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">'
+        '<style>:root{color-scheme:light;padding-top:env(safe-area-inset-top,0px);'
+        'padding-bottom:env(safe-area-inset-bottom,0px)}'
+        'body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}'
+        '[hidden]{display:none!important}</style></head><body>\n'
+    )
+    output = prefix + fragment + '</body></html>\n'
+    with Path(preview_path).open("w", encoding="utf-8", newline="\n") as stream:
+        stream.write(output)
+    return output
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent.parent
     result = build(root, root / "dist" / "namhae-bus.html")
     print(f"Wrote dist/namhae-bus.html (UTF-8, LF; {len(result.encode('utf-8')):,} bytes)")
+    preview = build_preview(root, root / "build" / "preview.html")
+    print(f"Wrote build/preview.html (UTF-8, LF; {len(preview.encode('utf-8')):,} bytes)")

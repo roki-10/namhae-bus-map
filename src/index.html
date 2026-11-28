@@ -29,6 +29,7 @@
   html, body { height: 100%; margin: 0; }
   body { background: var(--bg); color: var(--fg); font: 14px/1.6 var(--font-ui); }
   [hidden] { display: none !important; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   ::selection { background: var(--accent); color: var(--surface); }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   a { color: var(--accent); text-underline-offset: 3px; }
@@ -87,6 +88,8 @@
   .popup-name { font-size: 16px; }
   .popup-lines { color: var(--muted); font-size: 12px; margin-block: 4px 10px; }
   .popup-actions { display: flex; gap: 6px; margin-bottom: 10px; }
+  .place-label { color: var(--muted); font: 500 11px/22px var(--font-ui); text-align: center; white-space: nowrap; pointer-events: none !important; }
+  .place-label span { background: var(--bg); padding: 1px 4px; border-radius: 3px; pointer-events: none; }
   @media (min-width: 900px) {
     .app { grid-template-rows: minmax(0, 1fr); grid-template-columns: 380px minmax(0, 1fr); }
     .panel { grid-row: 1; grid-column: 1; padding-block-start: 28px; }
@@ -170,7 +173,8 @@
       <p id="location-notice" class="notice" role="status" hidden></p>
       <p id="map-notice" class="notice" role="status" hidden></p>
     </form>
-    <section id="results" class="results" aria-labelledby="results-title" aria-live="polite" aria-atomic="true">
+    <section id="results" class="results" aria-labelledby="results-title">
+      <p id="results-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
       <div class="results-heading"><h2 id="results-title">탈 수 있는 버스</h2><span id="result-count"></span></div>
       <p id="result-status" hidden></p>
       <ol id="journey-list"></ol>

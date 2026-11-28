@@ -80,6 +80,18 @@ class SingleFileBuildTest(unittest.TestCase):
         for control_id in ("from-stop", "to-stop", "swap-stops", "departure-time", "time-now", "locate-me", "fit-map"):
             self.assertIn(control_id, self.page.ids)
 
+    def test_preview_wraps_the_same_fragment(self):
+        preview_path = self.folder / "preview" / "preview.html"
+        preview = BUILDER.build_preview(ROOT, preview_path)
+        self.assertTrue(preview.startswith("<!doctype html>"))
+        self.assertIn("<meta charset=utf8>", preview)
+        self.assertIn("<title>남해 버스 지도</title>", preview)
+        self.assertIn(self.output, preview)
+        self.assertTrue(preview.endswith("</body></html>\n"))
+        raw = preview_path.read_bytes()
+        self.assertEqual(raw.decode("utf-8"), preview)
+        self.assertNotIn(b"\r", raw)
+
     def fixture_repo(self):
         fixture = self.folder / "fixture"
         for name in ("src", "scripts", "data"):

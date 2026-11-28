@@ -11,18 +11,43 @@
   var timeInput = document.getElementById('departure-time');
   var journeyList = document.getElementById('journey-list');
   var status = document.getElementById('result-status');
+  var summary = document.getElementById('results-summary');
   var count = document.getElementById('result-count');
   var tomorrow = document.getElementById('tomorrow-first');
   var lastBuses = document.getElementById('last-buses');
   var locateButton = document.getElementById('locate-me');
   locateButton.hidden = true;
   var markers = new Map();
+  var tapTargets = new Map();
+  var places = [
+    { label: '남해읍', id: '남해공용터미널' },
+    { label: '이동', id: '이동' },
+    { label: '상주', id: '상주' },
+    { label: '미조', id: '본촌' },
+    { label: '지족', id: '지족' },
+    { label: '창선', id: '수산' },
+    { label: '삼천포', id: '부두주차장' }
+  ];
+  var hubs = new Set(places.map(function (place) { return place.id; }));
+  var patternCounts = new Map();
+  var placeLabels = null;
   var visitTrips = new WeakMap();
   var pairCache = new Map();
   var map = null;
   var bounds = null;
   var tileLayer = null;
   var locatedStops = data.stops.filter(function (stop) { return stop.located; });
+
+  Object.keys(data.timetables.patterns).forEach(function (id) {
+    var patternStops = new Set(data.timetables.patterns[id].stops.map(function (name) {
+      return index.stopsByName[name].id;
+    }));
+    patternStops.forEach(function (id) {
+      var total = (patternCounts.get(id) || 0) + 1;
+      patternCounts.set(id, total);
+      if (total >= 3) hubs.add(id);
+    });
+  });
 
   index.trips.forEach(function (trip) {
     trip.visits.forEach(function (visit) { visitTrips.set(visit, trip); });
@@ -166,6 +191,8 @@
 
   function updateMarkers(from, to) {
     if (!map) return;
+    var zoom = map.getZoom();
+    var radius = zoom < 12 ? 4 : (zoom < 13 ? 6 : 8);
     var styles = getComputedStyle(document.documentElement);
     var fg = styles.getPropertyValue('--fg').trim();
     var surface = styles.getPropertyValue('--surface').trim();
@@ -174,11 +201,20 @@
     markers.forEach(function (marker, id) {
       var departure = from && from.id === id;
       var destination = to && to.id === id;
+      var target = tapTargets.get(id);
+      var visible = zoom >= 12 || hubs.has(id) || departure || destination;
+      if (!visible) {
+        if (map.hasLayer(marker)) map.removeLayer(marker);
+        if (map.hasLayer(target)) map.removeLayer(target);
+        return;
+      }
+      if (!map.hasLayer(target)) target.addTo(map);
+      if (!map.hasLayer(marker)) marker.addTo(map);
       marker.setStyle({
         color: destination ? accent : (departure ? surface : muted),
         fillColor: departure ? fg : surface, fillOpacity: 1,
         weight: destination ? 4 : (departure ? 3 : 1.5),
-        radius: departure || destination ? 9 : 4.5
+        radius: departure || destination ? radius + 2 : radius
       });
       marker.unbindTooltip();
       if (departure || destination) {
@@ -204,19 +240,23 @@
       missingLocations.map(function (stop) { return stop.name; }).join('·') + ': 위치 미확인 정류장이에요. 시간표로 경로를 찾아요.' : '');
     if (!from || !to) {
       status.textContent = '출발과 도착 정류장을 목록에서 골라 주세요.';
+      summary.textContent = status.textContent;
       return;
     }
     if (from.id === to.id) {
       status.textContent = '출발과 도착이 같아요';
+      summary.textContent = status.textContent;
       return;
     }
     if (!/^\d{2}:\d{2}$/.test(timeInput.value)) {
       status.textContent = '출발 시각을 골라 주세요.';
+      summary.textContent = status.textContent;
       return;
     }
     var info = pairInfo(from.id, to.id);
     if (!info.first) {
       status.textContent = '갈아타기 한 번으로 갈 수 있는 버스가 없어요';
+      summary.textContent = status.textContent;
       status.appendChild(element('span', 'notice', ' 남해공용터미널이나 지족을 중간 도착지로 골라 나누어 찾아보세요.'));
       return;
     }
@@ -225,9 +265,11 @@
     if (journeys.length) {
       status.hidden = true;
       count.textContent = journeys.length + '개 경로';
+      summary.textContent = to.name + ' 행 버스 ' + journeys.length + '개, 첫 버스 ' + engine.displayDep(journeys[0].dep).text;
       journeys.forEach(function (journey) { journeyList.appendChild(renderJourney(journey, 'li')); });
     } else {
       status.textContent = '오늘 남은 버스가 없어요';
+      summary.textContent = status.textContent + '. 내일 첫차 ' + engine.displayDep(info.first.dep).text;
       tomorrow.hidden = false;
       tomorrow.appendChild(element('h2', '', '내일 첫차'));
       tomorrow.appendChild(renderJourney(info.first));
@@ -241,7 +283,7 @@
     input.value = stopLabel(stop);
     updateResults();
     if (map) map.closePopup();
-    input.focus({ preventScroll: true });
+    if (!window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
   }
 
   function stopPopup(stop) {
@@ -269,6 +311,37 @@
     if (map && bounds && bounds.isValid()) map.fitBounds(bounds, { padding: [32, 40], animate: false });
   }
 
+  function showPlaceLabels() {
+    if (placeLabels) return;
+    placeLabels = window.L.layerGroup();
+    places.forEach(function (place) {
+      var stop = data.stops.find(function (stop) { return stop.id === place.id; });
+      if (!stop || !stop.located) return;
+      var text = element('span', '', place.label);
+      window.L.marker([stop.lat, stop.lng], {
+        icon: window.L.divIcon({
+          className: 'place-label', html: text, iconSize: [76, 22], iconAnchor: [38, -12]
+        }),
+        interactive: false, keyboard: false
+      }).addTo(placeLabels);
+    });
+    placeLabels.addTo(map);
+  }
+
+  function setupMarkerKeyboard(marker, stop) {
+    var path = marker.getElement();
+    if (!path) return;
+    path.setAttribute('tabindex', '0');
+    path.setAttribute('role', 'button');
+    path.setAttribute('aria-label', stop.name + ' 정류장 · 출발·도착 선택');
+    path.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        marker.openPopup();
+      }
+    });
+  }
+
   function initMap() {
     if (!window.L) {
       document.getElementById('fit-map').hidden = true;
@@ -283,6 +356,8 @@
     window.L.control.zoom({ position: 'topright', zoomInTitle: '확대', zoomOutTitle: '축소' }).addTo(map);
     bounds = window.L.latLngBounds(locatedStops.map(function (stop) { return [stop.lat, stop.lng]; }));
     fitMap();
+    // Keep invisible tap targets below all visible stop markers and route lines.
+    map.createPane('stopTapPane').style.zIndex = 399;
     var seen = new Set();
     Object.keys(data.timetables.patterns).forEach(function (id) {
       var pattern = data.timetables.patterns[id];
@@ -298,25 +373,29 @@
       if (coordinates.length > 1) window.L.polyline(coordinates, { color: pattern.color, weight: 3, opacity: 0.65, interactive: false }).addTo(map);
     });
     locatedStops.forEach(function (stop) {
-      var marker = window.L.circleMarker([stop.lat, stop.lng], { radius: 4.5 }).addTo(map);
+      var marker = window.L.circleMarker([stop.lat, stop.lng], { radius: 4 });
       marker.bindPopup(function () { return stopPopup(stop); }, { maxWidth: 285 });
-      var path = marker.getElement();
-      if (path) {
-        path.setAttribute('tabindex', '0');
-        path.setAttribute('role', 'button');
-        path.setAttribute('aria-label', stop.name + ' 정류장 · 출발·도착 선택');
-        path.addEventListener('keydown', function (event) {
-          if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            marker.openPopup();
-          }
-        });
-      }
+      marker.on('add', function () { setupMarkerKeyboard(marker, stop); });
+      var target = window.L.circleMarker([stop.lat, stop.lng], {
+        pane: 'stopTapPane', radius: 11, stroke: false, fill: true, fillOpacity: 0
+      });
+      target.on('click', function () { marker.openPopup(); });
+      target.on('add', function () {
+        var path = target.getElement();
+        if (path) {
+          path.setAttribute('tabindex', '-1');
+          path.setAttribute('aria-hidden', 'true');
+        }
+      });
       markers.set(stop.id, marker);
+      tapTargets.set(stop.id, target);
     });
+    map.on('zoomend', function () { updateMarkers(resolveInput(fromInput), resolveInput(toInput)); });
     document.getElementById('map-caption').textContent = inViewer ?
       '정류장 선택 · 배경 지도 없이 노선만 표시해요' : '정류장을 눌러 출발·도착 선택';
-    if (!inViewer) {
+    if (inViewer) {
+      showPlaceLabels();
+    } else {
       var attribution = window.L.control.attribution({ prefix: false }).addTo(map);
       tileLayer = window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
@@ -327,6 +406,7 @@
         tileFailures += 1;
         if (tileFailures > 5 && map.hasLayer(tileLayer)) {
           map.removeLayer(tileLayer);
+          showPlaceLabels();
           attribution.remove();
           document.getElementById('osm-attribution').hidden = true;
           document.getElementById('map-caption').textContent = '정류장 선택 · 배경 지도 없이 노선만 표시해요';
