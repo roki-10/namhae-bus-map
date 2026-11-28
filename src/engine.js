@@ -193,6 +193,32 @@
     return journeys.slice(0, limit);
   }
 
+  function lastJourneys(index, from, to) {
+    var journeys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity });
+    var result = { overall: null, direct: null };
+    function later(a, b) {
+      return b === null || a.dep.min > b.dep.min ||
+        (a.dep.min === b.dep.min && a.arr.min < b.arr.min);
+    }
+    journeys.forEach(function (journey) {
+      if (later(journey, result.overall)) result.overall = journey;
+      if (journey.legs.length === 1 && later(journey, result.direct)) result.direct = journey;
+    });
+    return result;
+  }
+
+  function firstJourney(index, from, to) {
+    var journeys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity });
+    var first = null;
+    journeys.forEach(function (journey) {
+      if (first === null || journey.dep.min < first.dep.min ||
+          (journey.dep.min === first.dep.min && journey.arr.min < first.arr.min)) {
+        first = journey;
+      }
+    });
+    return first;
+  }
+
   window.NamhaeBus.engine = {
     toMin: toMin,
     fmt: fmt,
@@ -201,6 +227,8 @@
     expandTrip: expandTrip,
     displayDep: displayDep,
     buildIndex: buildIndex,
-    findJourneys: findJourneys
+    findJourneys: findJourneys,
+    lastJourneys: lastJourneys,
+    firstJourney: firstJourney
   };
 })();

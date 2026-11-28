@@ -373,6 +373,92 @@
     eq(E.findJourneys(index, '수산리앞', '수산', 0), []);
   });
 
+  test('real data: last direct 남해공용터미널 → 상주', function () {
+    var last = E.lastJourneys(realIndex(), '남해공용터미널', '상주');
+    eq(E.fmt(last.direct.dep.min), '20:20');
+    eq(last.direct.legs.length, 1);
+  });
+
+  test('real data: last direct 상주 → 남해공용터미널', function () {
+    var last = E.lastJourneys(realIndex(), '상주', '남해공용터미널');
+    eq([E.fmt(last.direct.dep.min), E.fmt(last.direct.arr.min)], ['20:00', '20:31']);
+    eq(last.direct.legs.length, 1);
+  });
+
+  test('after last bus', function () {
+    var index = realIndex();
+    eq(E.findJourneys(index, '남해공용터미널', '상주', E.toMin('21:30')), []);
+    eq(E.fmt(E.firstJourney(index, '남해공용터미널', '상주').dep.min), '06:30');
+  });
+
+  test('overall later than direct', function () {
+    var index = journeyIndex({
+      direct: { route: '1', stops: ['A', 'C'] },
+      outbound: { route: '2', stops: ['A', 'T'] },
+      connection: { route: '3', stops: ['T', 'C'] }
+    }, [
+      { pattern: 'direct', times: ['20:00', '20:30'] },
+      { pattern: 'outbound', times: ['20:10', '20:20'] },
+      { pattern: 'connection', times: ['20:25', '20:45'] }
+    ]);
+    var last = E.lastJourneys(index, 'A', 'C');
+    eq([last.overall.dep.min, last.overall.arr.min, last.overall.legs.length], [1210, 1245, 2]);
+    eq(last.overall.legs.map(function (leg) { return leg.route; }), ['2', '3']);
+    eq([last.direct.dep.min, last.direct.arr.min, last.direct.legs.length], [1200, 1230, 1]);
+  });
+
+  test('no journeys', function () {
+    var index = journeyIndex({
+      a: { route: '1', stops: ['A', 'B'] },
+      c: { route: '2', stops: ['C', 'D'] }
+    }, [
+      { pattern: 'a', times: ['09:00', '09:20'] },
+      { pattern: 'c', times: ['10:00', '10:20'] }
+    ]);
+    eq(E.lastJourneys(index, 'A', 'C'), { overall: null, direct: null });
+    eq(E.firstJourney(index, 'A', 'C'), null);
+  });
+
+  test('transfer only has no direct last bus', function () {
+    var index = transferIndex('10:05');
+    var last = E.lastJourneys(index, 'A', 'C');
+    eq(last.direct, null);
+    eq([last.overall.dep.min, last.overall.arr.min, last.overall.legs.length], [585, 620, 2]);
+    eq(E.firstJourney(index, 'A', 'C'), last.overall);
+  });
+
+  test('first and last use departure then earliest arrival', function () {
+    var index = journeyIndex({ p: { route: '1', stops: ['A', 'C'] } }, [
+      { pattern: 'p', times: ['06:00', '07:30'] },
+      { pattern: 'p', times: ['06:00', '07:00'] },
+      { pattern: 'p', times: ['06:30', '06:45'] },
+      { pattern: 'p', times: ['20:00', '21:30'] },
+      { pattern: 'p', times: ['20:00', '21:00'] },
+      { pattern: 'p', times: ['19:00', '21:45'] }
+    ]);
+    var first = E.firstJourney(index, 'A', 'C');
+    var last = E.lastJourneys(index, 'A', 'C');
+    eq([first.dep.min, first.arr.min], [360, 420]);
+    eq([last.overall.dep.min, last.overall.arr.min], [1200, 1260]);
+    eq(last.direct, last.overall);
+  });
+
+  test('first and last search beyond the default eight journeys', function () {
+    var trips = [];
+    for (var i = 0; i < 9; i++) {
+      trips.push({ pattern: 'p', times: ['10:00', '11:00'] });
+    }
+    trips.push({ pattern: 'p', times: ['06:00', '12:00'] });
+    trips.push({ pattern: 'p', times: ['20:00', '21:00'] });
+    var index = journeyIndex({ p: { route: '1', stops: ['A', 'C'] } }, trips);
+    eq(E.findJourneys(index, 'A', 'C', 0).length, 8);
+    eq(E.findJourneys(index, 'A', 'C', 0, { transferMin: 5, limit: Infinity }).length, 11);
+    eq(E.firstJourney(index, 'A', 'C').dep.min, 360);
+    var last = E.lastJourneys(index, 'A', 'C');
+    eq(last.overall.dep.min, 1200);
+    eq(last.direct.dep.min, 1200);
+  });
+
   // ---- runner: stops at the first failure ----
   for (var i = 0; i < tests.length; i++) {
     try {
