@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>engine tests</title>
+</head>
+<body>
+<div id="result">NOT RUN</div>
+<script src="../src/engine.js"></script>
+<script>
+(function () {
+  var E = (window.NamhaeBus && window.NamhaeBus.engine) || {};
+  var tests = [];
+  var count = 0;
+  var failure = null;
+
+  function test(name, fn) { tests.push({ name: name, fn: fn }); }
+
+  function eq(actual, expected) {
+    var a = JSON.stringify(actual);
+    var e = JSON.stringify(expected);
+    if (a !== e) throw new Error('expected ' + e + ' but got ' + a);
+  }
+
+  // ---- tests ----
+  test('toMin', function () { eq(E.toMin('07:05'), 425); eq(E.toMin('20:31'), 1231); });
+  test('fmt', function () { eq(E.fmt(425), '07:05'); eq(E.fmt(1231), '20:31'); });
+
+  // ---- runner: stops at the first failure ----
+  for (var i = 0; i < tests.length; i++) {
+    try {
+      tests[i].fn();
+      count++;
+    } catch (err) {
+      failure = 'FAIL ' + tests[i].name + ': ' + (err && err.message ? err.message : String(err));
+      break;
+    }
+  }
+  document.getElementById('result').textContent = failure || ('PASS ' + count);
+})();
+</script>
+</body>
+</html>
