@@ -92,7 +92,8 @@ class TimetableDataTest(unittest.TestCase):
             time_at(t, p, "남해공용터미널") == "15:35" and time_at(t, p, "상주") == "16:04"
             for t, p in trips_of("501-out")
         ))
-        # 상주·미조선 종점발, last row (printed "504"): 상주 20:00 ... 터미널 20:31
+        # 상주·미조선 종점발, last row (printed "504" in 501 green): 상주 20:00 ... 터미널 20:31.
+        # Matches the 504-in family (504-in or 504-in-HHMM): ratified by the controller (U1).
         self.assertTrue(any(
             time_at(t, p, "상주") == "20:00" and time_at(t, p, "남해공용터미널") == "20:31"
             for t, p in trips_of("504-in")
@@ -101,6 +102,46 @@ class TimetableDataTest(unittest.TestCase):
         for pid, pattern in self.patterns.items():
             if pattern["route"] == "500":
                 self.assertNotIn("상주", pattern["stops"], pid)
+
+    def test_504_1950_common_stops_only(self):
+        # U1: the 19:50 "504" from 미조 may run the 501 or the 504 path, so its
+        # pattern keeps only the stops common to 501-in and 504-in.
+        found = [
+            t for t in self.trips
+            if time_at(t, self.patterns[t["pattern"]], "미조·사항") == "19:50"
+            and time_at(t, self.patterns[t["pattern"]], "남해공용터미널") == "20:31"
+        ]
+        self.assertEqual(len(found), 1)
+        pattern = self.patterns[found[0]["pattern"]]
+        self.assertEqual(pattern["route"], "504")
+        both = set(self.patterns["501-in"]["stops"]) & set(self.patterns["504-in"]["stops"])
+        for stop in pattern["stops"]:
+            self.assertIn(stop, both)
+        for stop in ("미조·사항", "상주", "이동", "남해공용터미널"):
+            self.assertIn(stop, pattern["stops"])
+
+    def test_known_source_conflicts(self):
+        # U4: 806 가인 is printed "14:40" between 수산 11:30 and 11:52; stored as
+        # null, with the conflict recorded in meta.notes.
+        stops = self.patterns["806-out"]["stops"]
+        trips = [t for t in self.trips if t["pattern"] == "806-out"]
+        self.assertTrue(trips)
+        for t in trips:
+            self.assertIsNone(t["times"][stops.index("가인")])
+        notes = self.data["meta"]["notes"]
+        self.assertTrue(any(n["pattern"] == "806-out" and n["stop"] == "가인" for n in notes))
+
+    def test_notes_shape(self):
+        notes = self.data["meta"]["notes"]
+        self.assertIsInstance(notes, list)
+        all_stops = {s for p in self.patterns.values() for s in p["stops"]}
+        for i, n in enumerate(notes):
+            with self.subTest(note=i):
+                self.assertEqual(set(n), {"pattern", "stop", "text"})
+                self.assertIsInstance(n["text"], str)
+                self.assertTrue(n["text"].strip())
+                self.assertTrue(n["pattern"] is None or n["pattern"] in self.patterns, n)
+                self.assertTrue(n["stop"] is None or n["stop"] in all_stops, n)
 
     def test_route_set(self):
         routes = {p["route"] for p in self.patterns.values()}
