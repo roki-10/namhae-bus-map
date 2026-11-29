@@ -94,6 +94,10 @@
   .journey-duration { color: var(--muted); font-size: .85rem; margin-top: .1rem; }
   .journey-notes { margin-top: .35rem; font-size: .85rem; color: var(--muted); }
   .journey-notes li + li { margin-top: .25rem; }
+  #timetable-list .journey { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .55rem; }
+  #timetable-list .past { color: var(--muted); }
+  #timetable-list .journey-notes { flex-basis: 100%; }
+  .journey-next { color: var(--accent); font-weight: 700; white-space: nowrap; }
   .last-buses { margin-top: 1rem; display: grid; gap: .65rem; }
   .last-outbound { background: var(--surface); border: 1px solid var(--accent); border-radius: .35rem; padding: .65rem; }
   .last-buses h2 { margin-bottom: .3rem; }
@@ -247,7 +251,10 @@
       <p id="osm-attribution" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
     </footer>
   </section>
-  <section id="timetable" aria-labelledby="tab-timetable" hidden></section>
+  <section id="timetable" aria-labelledby="tab-timetable" hidden>
+    <p id="timetable-status" role="status" hidden></p>
+    <ol id="timetable-list"></ol>
+  </section>
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog">
       <div class="heading-row">

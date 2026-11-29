@@ -19,6 +19,7 @@
   var fontSizeKey = 'namhae-bus.fontSize';
   var fontSizes = ['normal', 'large', 'larger', 'largest'];
   var journeyList = document.getElementById('journey-list');
+  var timetableList = document.getElementById('timetable-list');
   var status = document.getElementById('result-status');
   var summary = document.getElementById('results-summary');
   var count = document.getElementById('result-count');
@@ -118,14 +119,17 @@
 
   function showPage(name) {
     var isTimetable = name === 'timetable';
+    var openingTimetable = isTimetable && timetablePage.hidden;
     nowPage.hidden = isTimetable;
     timetablePage.hidden = !isTimetable;
     nowTab.removeAttribute('aria-current');
     timetableTab.removeAttribute('aria-current');
     (isTimetable ? timetableTab : nowTab).setAttribute('aria-current', 'page');
-    if (!isTimetable) {
-      resizeMap();
-      refresh();
+    if (!isTimetable) resizeMap();
+    refresh();
+    if (openingTimetable) {
+      var next = timetableList.querySelector('.journey-next');
+      if (next) next.parentElement.scrollIntoView({ block: 'nearest' });
     }
   }
 
@@ -178,7 +182,7 @@
     });
   }
 
-  function renderJourney(journey, tag, waitText) {
+  function renderJourney(journey, tag, waitText, inTimetable) {
     var row = element(tag || 'div', 'journey');
     var details = row;
     if (waitText) {
@@ -196,7 +200,8 @@
     if (journey.legs.length === 2) {
       var first = journey.legs[0];
       var second = journey.legs[1];
-      routeText += ' → ' + index.stopsById[first.to.stop].name + ' 환승(' +
+      var transferText = inTimetable ? '에서 갈아타기' : ' 환승';
+      routeText += ' → ' + index.stopsById[first.to.stop].name + transferText + '(' +
         (second.from.min - first.to.min) + '분 대기) → ' + second.route + '번';
     } else {
       routeText += ' 직행';
@@ -211,6 +216,32 @@
       details.appendChild(list);
     }
     return row;
+  }
+
+  function renderTimetable(from, to, message) {
+    timetableList.replaceChildren();
+    if (message) {
+      notice('timetable-status', message);
+      return;
+    }
+    var journeys = engine.dayJourneys(index, from.id, to.id);
+    if (!journeys.length) {
+      notice('timetable-status', '갈아타기 한 번으로 갈 수 있는 버스가 없어요');
+      return;
+    }
+    var baseMin = engine.toMin(timeInput.value);
+    var hasNext = false;
+    journeys.forEach(function (journey) {
+      var row = renderJourney(journey, 'li', '', true);
+      if (engine.waitMinutes(journey.dep, baseMin) === null) {
+        row.classList.add('past');
+      } else if (!hasNext) {
+        row.prepend(element('span', 'journey-next', '▶다음'));
+        hasNext = true;
+      }
+      timetableList.appendChild(row);
+    });
+    notice('timetable-status', hasNext ? '' : '오늘 남은 버스가 없어요');
   }
 
   function pairInfo(from, to) {
@@ -332,19 +363,18 @@
     var missingLocations = [from, to].filter(function (stop) { return stop && !stop.located; });
     notice('selection-notice', missingLocations.length ?
       missingLocations.map(function (stop) { return stop.name; }).join('·') + ': 위치 미확인 정류장이에요. 시간표로 경로를 찾아요.' : '');
+    var message = '';
     if (!from || !to) {
-      status.textContent = '출발과 도착 정류장을 목록에서 골라 주세요.';
-      summary.textContent = status.textContent;
-      return;
+      message = '출발과 도착 정류장을 목록에서 골라 주세요.';
+    } else if (from.id === to.id) {
+      message = '출발과 도착이 같아요';
+    } else if (!/^\d{2}:\d{2}$/.test(timeInput.value)) {
+      message = '출발 시각을 골라 주세요.';
     }
-    if (from.id === to.id) {
-      status.textContent = '출발과 도착이 같아요';
-      summary.textContent = status.textContent;
-      return;
-    }
-    if (!/^\d{2}:\d{2}$/.test(timeInput.value)) {
-      status.textContent = '출발 시각을 골라 주세요.';
-      summary.textContent = status.textContent;
+    if (!timetablePage.hidden) renderTimetable(from, to, message);
+    if (message) {
+      status.textContent = message;
+      summary.textContent = message;
       return;
     }
     var info = pairInfo(from.id, to.id);
@@ -676,7 +706,6 @@
   renderFontSize(savedFontSize);
   // Render the planner independently so a blocked CDN cannot prevent a search.
   showPageFromHash();
-  if (nowPage.hidden) refresh();
   locateButton.hidden = inViewer || !navigator.geolocation || !locatedStops.length;
   if (locateButton.hidden) {
     notice('location-notice', '내 위치를 사용할 수 없어요. 출발 정류장을 이름으로 골라 주세요.');
