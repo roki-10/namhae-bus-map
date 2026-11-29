@@ -101,6 +101,67 @@
         });
       })) return;
 
+      var journeys = document.getElementById('journey-list');
+      var from = document.getElementById('from-stop');
+      var to = document.getElementById('to-stop');
+      var engine = window.NamhaeBus.engine;
+      if (!check('ui: wait text first', function () {
+        app.showPage('now');
+        from.value = '남해공용터미널';
+        to.value = '상주';
+        app.setClock(function () { return '16:33'; });
+        app.refresh();
+        var first = journeys.firstElementChild;
+        assert(first && first.firstElementChild, 'no first journey text');
+        var leadingText = first.firstElementChild.textContent;
+        assert(/^(약 )?\d+분 남음$|^(약 )?\d+시간( \d+분)? 남음$|^곧 출발$/.test(leadingText),
+          'expected wait text first, got ' + leadingText);
+      })) return;
+
+      if (!check('ui: departed bus removed', function () {
+        var departure = journeys.querySelector('.journey-times span');
+        assert(departure, 'the first journey has no departure time');
+        var time = departure.textContent.replace(/^약 /, '');
+        assert(/^\d{2}:\d{2}$/.test(time), 'invalid departure time ' + time);
+        app.setClock(function () { return engine.fmt(engine.toMin(time) + 1); });
+        app.refresh();
+        Array.prototype.forEach.call(journeys.querySelectorAll('.journey-times span:first-child'), function (span) {
+          assert(span.textContent.replace(/^약 /, '') !== time, 'journey at ' + time + ' remained');
+        });
+      })) return;
+
+      if (!check('ui: after last bus', function () {
+        app.setClock(function () { return '22:30'; });
+        app.refresh();
+        var status = document.getElementById('result-status');
+        var tomorrow = document.getElementById('tomorrow-first');
+        assert(status.getClientRects().length && status.textContent === '오늘 남은 버스가 없어요',
+          'end-of-day notice is missing');
+        assert(tomorrow.getClientRects().length && tomorrow.textContent.indexOf('내일 첫차') !== -1,
+          'tomorrow’s first bus is missing');
+      })) return;
+
+      var sangju = window.NAMHAE_DATA.stops.find(function (stop) { return stop.name === '상주'; });
+      if (!check('ui: far location warns', function () {
+        var warning = document.getElementById('location-notice');
+        var message = '가까운 정류장이 멀어요. 정류장을 직접 골라 주세요';
+        app.useLocation({ lat: 37.5665, lng: 126.978 });
+        assert(warning.getClientRects().length && warning.textContent.indexOf(message) !== -1,
+          'far location warning is missing');
+        app.useLocation({ lat: sangju.lat, lng: sangju.lng });
+        assert(!warning.getClientRects().length || warning.textContent.indexOf(message) === -1,
+          'far location warning remains at 상주');
+      })) return;
+
+      if (!check('ui: kakao link', function () {
+        from.value = '상주';
+        app.refresh();
+        var link = document.getElementById('kakao-directions');
+        assert(link && link.getClientRects().length, 'Kakao link is missing');
+        assert(link.getAttribute('href') === engine.kakaoDirectionsUrl(sangju), 'Kakao destination is incorrect');
+        assert(link.target === '_blank' && link.rel === 'noopener', 'Kakao link must open safely in a new tab');
+      })) return;
+
       report('PASS ' + passed);
     }, { once: true });
     window.location.hash = '#timetable';

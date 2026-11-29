@@ -25,7 +25,9 @@
   var tomorrow = document.getElementById('tomorrow-first');
   var lastBuses = document.getElementById('last-buses');
   var locateButton = document.getElementById('locate-me');
-  locateButton.hidden = true;
+  var directionsLink = document.getElementById('kakao-directions');
+  var userLocation = null;
+  var locationMarker = null;
   var markers = new Map();
   var tapTargets = new Map();
   var places = [
@@ -35,7 +37,12 @@
     { label: '미조', id: '본촌' },
     { label: '지족', id: '지족' },
     { label: '창선', id: '수산' },
-    { label: '삼천포', id: '부두주차장' }
+    { label: '삼천포', id: '부두주차장' },
+    { label: '설천', id: '문항' },
+    { label: '남면', id: '당항(남면)' },
+    { label: '서면', id: '서상마을앞' },
+    { label: '고현', id: '대사정류소' },
+    { label: '은점', id: '은점' }
   ];
   var hubs = new Set(places.map(function (place) { return place.id; }));
   var routesByStop = new Map();
@@ -101,6 +108,14 @@
     updateResults();
   }
 
+  function refreshLiveMinute() {
+    if (timeEdited || nowPage.hidden || document.hidden) return;
+    var time = clock();
+    if (time === timeInput.value) return;
+    timeInput.value = time;
+    updateResults();
+  }
+
   function showPage(name) {
     var isTimetable = name === 'timetable';
     nowPage.hidden = isTimetable;
@@ -110,7 +125,7 @@
     (isTimetable ? timetableTab : nowTab).setAttribute('aria-current', 'page');
     if (!isTimetable) {
       resizeMap();
-      updateMarkers(resolveInput(fromInput), resolveInput(toInput));
+      refresh();
     }
   }
 
@@ -163,14 +178,20 @@
     });
   }
 
-  function renderJourney(journey, tag) {
+  function renderJourney(journey, tag, waitText) {
     var row = element(tag || 'div', 'journey');
+    var details = row;
+    if (waitText) {
+      row.appendChild(element('p', 'journey-wait time', waitText));
+      details = element('div');
+      row.appendChild(details);
+    }
     var times = element('p', 'journey-times time');
     times.appendChild(element('span', journey.dep.estimated ? 'estimated' : '', engine.displayDep(journey.dep).text));
     times.appendChild(document.createTextNode(' → '));
     times.appendChild(element('span', journey.arr.estimated ? 'estimated' : '',
       (journey.arr.estimated ? '약 ' : '') + engine.fmt(journey.arr.min)));
-    row.appendChild(times);
+    details.appendChild(times);
     var routeText = journey.legs[0].route + '번';
     if (journey.legs.length === 2) {
       var first = journey.legs[0];
@@ -180,14 +201,14 @@
     } else {
       routeText += ' 직행';
     }
-    row.appendChild(element('p', 'journey-route', routeText));
+    details.appendChild(element('p', 'journey-route', routeText));
     var duration = Math.round(journey.arr.min - engine.displayDep(journey.dep).min);
-    row.appendChild(element('p', 'journey-duration', duration === 0 ? '소요 1분 미만' : '소요 ' + duration + '분'));
+    details.appendChild(element('p', 'journey-duration', duration === 0 ? '소요 1분 미만' : '소요 ' + duration + '분'));
     var notes = notesFor(journey);
     if (notes.length) {
       var list = element('ul', 'journey-notes');
       notes.forEach(function (note) { list.appendChild(element('li', '', note.text)); });
-      row.appendChild(list);
+      details.appendChild(list);
     }
     return row;
   }
@@ -251,7 +272,7 @@
         color: destination ? accent : (departure ? surface : muted),
         fillColor: departure ? fg : surface, fillOpacity: 1,
         weight: destination ? 4 : (departure ? 3 : 1.5),
-        radius: departure || destination ? radius + 2 : radius
+        radius: departure ? radius + 4 : (destination ? radius + 2 : radius)
       });
       marker.unbindTooltip();
       if (departure || destination) {
@@ -260,6 +281,41 @@
         marker.bringToFront();
       }
     });
+    updateLocationMarker();
+  }
+
+  function updateLocationMarker() {
+    if (!userLocation) {
+      if (locationMarker) map.removeLayer(locationMarker);
+      locationMarker = null;
+      return;
+    }
+    var point = userLocation.point;
+    if (locationMarker) {
+      locationMarker.setLatLng([point.lat, point.lng]);
+    } else {
+      locationMarker = window.L.circleMarker([point.lat, point.lng], {
+        className: 'user-location', radius: 15, weight: 2, fillOpacity: 0.2, interactive: false
+      }).addTo(map);
+    }
+    locationMarker.bringToBack();
+  }
+
+  function updateDepartureDetails(from) {
+    var hasLocation = from && from.located;
+    directionsLink.hidden = !hasLocation;
+    if (hasLocation) directionsLink.href = engine.kakaoDirectionsUrl(from);
+    else directionsLink.removeAttribute('href');
+
+    if (!userLocation) {
+      notice('location-distance', '');
+      return;
+    }
+    var nearest = userLocation.nearest;
+    var isNearest = from && from.id === nearest.stop.id;
+    var km = isNearest ? nearest.km : (hasLocation ? engine.distanceKm(userLocation.point, from) : null);
+    notice('location-distance', km === null ? '' : '내 위치에서 ' + engine.formatDistance(km));
+    notice('location-notice', isNearest && km > 1 ? '가까운 정류장이 멀어요. 정류장을 직접 골라 주세요' : '');
   }
 
   function updateResults() {
@@ -271,6 +327,7 @@
     lastBuses.hidden = true;
     count.textContent = '';
     status.hidden = false;
+    updateDepartureDetails(from);
     updateMarkers(from, to);
     var missingLocations = [from, to].filter(function (stop) { return stop && !stop.located; });
     notice('selection-notice', missingLocations.length ?
@@ -298,12 +355,17 @@
       return;
     }
     // Ask for all candidates first, so duplicate arrivals do not consume the eight rows.
-    var journeys = uniqueJourneys(engine.findJourneys(index, from.id, to.id, engine.toMin(timeInput.value), { limit: Infinity }));
+    var baseMin = engine.toMin(timeInput.value);
+    var journeys = uniqueJourneys(engine.findJourneys(index, from.id, to.id, baseMin, { limit: Infinity }));
     if (journeys.length) {
       status.hidden = true;
       count.textContent = journeys.length + '개 경로';
       summary.textContent = to.name + ' 행 버스 ' + journeys.length + '개, 첫 버스 ' + engine.displayDep(journeys[0].dep).text;
-      journeys.forEach(function (journey) { journeyList.appendChild(renderJourney(journey, 'li')); });
+      journeys.forEach(function (journey) {
+        var wait = engine.waitMinutes(journey.dep, baseMin);
+        var waitText = engine.formatWait(wait, journey.dep.estimated, baseMin, !timeEdited);
+        journeyList.appendChild(renderJourney(journey, 'li', waitText));
+      });
     } else {
       status.textContent = '오늘 남은 버스가 없어요';
       summary.textContent = status.textContent + '. 내일 첫차 ' + engine.displayDep(info.first.dep).text;
@@ -318,9 +380,36 @@
 
   function selectStop(input, stop) {
     input.value = stopLabel(stop);
-    updateResults();
+    refresh();
     if (map) map.closePopup();
     if (!window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
+  }
+
+  function locationFailed() {
+    userLocation = null;
+    locateButton.disabled = false;
+    locateButton.hidden = true;
+    notice('location-notice', '위치를 확인하지 못했어요. 출발 정류장을 이름으로 골라 주세요.');
+    refresh();
+  }
+
+  function useLocation(point) {
+    var nearest = engine.nearestStop(locatedStops, point);
+    if (!nearest) {
+      locationFailed();
+      return;
+    }
+    userLocation = { point: point, nearest: nearest };
+    selectStop(fromInput, nearest.stop);
+    if (nowPage.hidden || !hasValidMapView()) return;
+    var stopPoint = [nearest.stop.lat, nearest.stop.lng];
+    if (nearest.km > 1) {
+      map.setView(stopPoint, 14, { animate: !reducedMotion.matches });
+    } else {
+      map.fitBounds([stopPoint, [point.lat, point.lng]], {
+        padding: [32, 40], maxZoom: 14, animate: !reducedMotion.matches
+      });
+    }
   }
 
   function stopPopup(stop) {
@@ -510,7 +599,6 @@
       });
       tileLayer.addTo(map);
       document.getElementById('osm-attribution').hidden = false;
-      locateButton.hidden = !navigator.geolocation;
     }
     if (typeof ResizeObserver === 'function') {
       new ResizeObserver(resizeMap).observe(document.getElementById('map'));
@@ -569,25 +657,12 @@
   });
   document.getElementById('fit-map').addEventListener('click', fitMap);
   locateButton.addEventListener('click', function () {
-    if (inViewer || !navigator.geolocation || !locatedStops.length) return;
+    if (locateButton.hidden || locateButton.disabled) return;
     locateButton.disabled = true;
     navigator.geolocation.getCurrentPosition(function (position) {
       locateButton.disabled = false;
-      var point = { lat: position.coords.latitude, lng: position.coords.longitude };
-      var nearest = locatedStops.reduce(function (best, stop) {
-        return engine.distanceKm(point, stop) < engine.distanceKm(point, best) ? stop : best;
-      }, locatedStops[0]);
-      selectStop(fromInput, nearest);
-      notice('location-notice', '가장 가까운 정류장인 ' + nearest.name + '을 출발로 골랐어요.');
-      if (!nowPage.hidden && hasValidMapView()) {
-        map.setView([nearest.lat, nearest.lng], 14, { animate: !reducedMotion.matches });
-        markers.get(nearest.id).openPopup();
-      }
-    }, function () {
-      locateButton.disabled = false;
-      locateButton.hidden = true;
-      notice('location-notice', '위치를 확인하지 못했어요. 출발 정류장을 이름으로 골라 주세요.');
-    }, { timeout: 10000, maximumAge: 60000, enableHighAccuracy: false });
+      useLocation({ lat: position.coords.latitude, lng: position.coords.longitude });
+    }, locationFailed, { timeout: 10000, maximumAge: 60000, enableHighAccuracy: false });
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
     updateMarkers(resolveInput(fromInput), resolveInput(toInput));
@@ -599,17 +674,17 @@
     // Start at the default when storage is unavailable.
   }
   renderFontSize(savedFontSize);
-  showPageFromHash();
   // Render the planner independently so a blocked CDN cannot prevent a search.
-  refresh();
-  if (inViewer || !navigator.geolocation) {
+  showPageFromHash();
+  if (nowPage.hidden) refresh();
+  locateButton.hidden = inViewer || !navigator.geolocation || !locatedStops.length;
+  if (locateButton.hidden) {
     notice('location-notice', '내 위치를 사용할 수 없어요. 출발 정류장을 이름으로 골라 주세요.');
   }
   try {
     initMap();
     updateMarkers(resolveInput(fromInput), resolveInput(toInput));
   } catch (error) {
-    locateButton.hidden = true;
     document.getElementById('fit-map').hidden = true;
     notice('map-notice', '지도를 표시하지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
     console.error('Map initialization failed:', error);
@@ -618,6 +693,8 @@
     showPage: showPage,
     applyFontSize: applyFontSize,
     setClock: setClock,
-    refresh: refresh
+    refresh: refresh,
+    useLocation: useLocation
   };
+  window.setInterval(refreshLiveMinute, 30000);
 })();
