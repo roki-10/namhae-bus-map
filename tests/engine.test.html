@@ -546,10 +546,12 @@
     eq(E.displayDep(last.overall.dep).text, '약 19:37');
   });
 
-  test('real data: last direct 지족 → 삼동면사무소 uses printed 19:20', function () {
+  test('real data: last direct 지족 → 삼동면사무소 uses printed 20:33', function () {
     var last = E.lastJourneys(realIndex(), '지족', '삼동면사무소');
-    eq(E.displayDep(last.direct.dep).text, '19:20');
+    eq(E.displayDep(last.direct.dep).text, '20:33');
     eq(last.direct.dep.estimated, false);
+    eq(last.direct.legs.length, 1);
+    eq(last.direct.legs[0].route, '601');
   });
 
   function repeatedBoardingIndex() {
