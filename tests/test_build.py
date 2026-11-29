@@ -170,16 +170,25 @@ class PagesWorkflowTest(unittest.TestCase):
         self.assertIn("python -I scripts/build.py", workflow)
         self.assertRegex(workflow, r"uses: actions/upload-pages-artifact@\S+\n +with:\n +path: site/?\n")
         self.assertIn("uses: actions/deploy-pages@", workflow)
-        self.assertIn("pages: write", workflow)
-        self.assertIn("id-token: write", workflow)
+        main_only = r"(?m)^    if: github\.event_name == 'push' && github\.ref == 'refs/heads/main'$"
+        # Upload and deploy live in separate jobs: a same-job deploy can miss a
+        # just-uploaded artifact, and re-running it uploads a duplicate.
+        build = workflow.split("\n  build:\n", 1)[1].split("\n  deploy:\n", 1)[0]
+        self.assertRegex(build, main_only)
+        self.assertRegex(build, r"(?m)^    needs: test$")
+        self.assertIn("python -I scripts/build.py", build)
+        self.assertIn("uses: actions/upload-pages-artifact@", build)
+        self.assertNotIn("pages: write", build)
         deploy = workflow.split("\n  deploy:\n", 1)[1]
-        self.assertRegex(
-            deploy, r"(?m)^    if: github\.event_name == 'push' && github\.ref == 'refs/heads/main'$"
-        )
-        self.assertRegex(deploy, r"(?m)^    needs: test$")
+        self.assertRegex(deploy, main_only)
+        self.assertRegex(deploy, r"(?m)^    needs: build$")
         self.assertRegex(
             deploy, r"(?m)^    concurrency:\n      group: pages\n      cancel-in-progress: false$"
         )
+        self.assertIn("pages: write", deploy)
+        self.assertIn("id-token: write", deploy)
+        self.assertIn("uses: actions/deploy-pages@", deploy)
+        self.assertNotIn("upload-pages-artifact", deploy)
 
 
 if __name__ == "__main__":
