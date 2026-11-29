@@ -362,6 +362,11 @@
     eq(journeys[0].legs[0].route, '501');
   });
 
+  test('loop 101 terminal to 서상', function () {
+    var j = E.findJourneys(realIndex(), '남해공용터미널', '서상마을앞', E.toMin('06:40'), { maxTransfers: 0 })[0];
+    eq([j.legs[0].route, E.displayDep(j.dep).text, E.fmt(j.arr.min)], ['101', '06:40', '06:52']);
+  });
+
   test('alias endpoints', function () {
     var index = realIndex();
     var canonical = E.findJourneys(index, '수산', '지족', 0);
