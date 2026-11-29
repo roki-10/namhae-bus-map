@@ -87,6 +87,27 @@
         assertPairFits(app, '문의·양모리학교');
       })) return;
 
+      if (!check('ui: wait text fits at 28px', function () {
+        assertPhoneViewport();
+        document.getElementById('from-stop').value = '남해공용터미널';
+        document.getElementById('to-stop').value = '상주';
+        app.setClock(function () { return '04:25'; });
+        app.showPage('now');
+        function assertWaitFits(text) {
+          var wait = document.querySelector('#journey-list .journey-wait');
+          assert(wait && wait.textContent === text, 'expected ' + text);
+          var height = wait.getBoundingClientRect().height;
+          var lineHeight = parseFloat(getComputedStyle(wait).lineHeight);
+          assert(height > 0 && height <= 2 * lineHeight + 1, 'wait text exceeds two lines: ' + text);
+        }
+        assertWaitFits('2시간 5분 남음');
+        var time = document.getElementById('departure-time');
+        time.value = '16:00';
+        time.dispatchEvent(new Event('input'));
+        assertWaitFits('16:00 기준 45분');
+        document.getElementById('time-now').click();
+      })) return;
+
       if (!check('ui: tap targets', function () {
         assertPhoneViewport();
         app.applyFontSize('normal');
@@ -188,13 +209,41 @@
           var departure = row.querySelector('.journey-times span').textContent.replace(/^약 /, '');
           var isPast = engine.toMin(departure) < engine.toMin('12:00');
           assert(row.classList.contains('past') === isPast, 'incorrect past state for ' + departure);
+          var past = row.querySelector('.journey-past');
+          assert(Boolean(past) === isPast, 'incorrect past label state for ' + departure);
+          if (past) assert(past.textContent === '지남' && past.getClientRects().length, 'past label is not visible');
           if (isPast) pastCount += 1;
           else if (!firstUpcoming) firstUpcoming = row;
-          if (row.textContent.indexOf('▶다음') !== -1) markedRows.push(row);
+          if (row.querySelector('.journey-next')) markedRows.push(row);
         });
         assert(pastCount > 0 && firstUpcoming, 'expected both past and upcoming departures');
         assert(markedRows.length === 1, 'expected exactly one row marked ▶다음');
         assert(markedRows[0] === firstUpcoming, '▶다음 is not on the first upcoming row');
+        var marker = firstUpcoming.querySelector('.journey-next');
+        assert(marker.querySelector('[aria-hidden="true"]').textContent === '▶다음',
+          'visible marker must be hidden from screen readers');
+        assert(marker.querySelector('.visually-hidden').textContent === '다음 버스',
+          'screen reader label is missing');
+        assert(rows[rows.length - 1].querySelector('.journey-last').textContent === '오늘 막차',
+          'last timetable row is not labelled');
+      })) return;
+
+      if (!check('ui: live tick moves the timetable marker', function () {
+        assert(window.location.hash === '#timetable', 'expected #timetable');
+        assertOnlyPage('timetable');
+        var list = document.getElementById('timetable-list');
+        var marker = list.querySelector('.journey-next');
+        assert(marker, 'no next departure at 12:00');
+        var oldIndex = Array.prototype.indexOf.call(list.children, marker.parentElement);
+        var departure = marker.parentElement.querySelector('.journey-times span').textContent.replace(/^약 /, '');
+        app.setClock(function () { return engine.fmt(engine.toMin(departure) + 1); });
+        app.tick();
+        var departed = list.children[oldIndex];
+        assert(departed.classList.contains('past') && departed.querySelector('.journey-past').textContent === '지남',
+          'the ' + departure + ' row did not become past');
+        var next = list.querySelector('.journey-next');
+        assert(next && Array.prototype.indexOf.call(list.children, next.parentElement) > oldIndex,
+          'the next marker did not move to a later row');
       })) return;
 
       if (!check('ui: transfer rows labelled', function () {

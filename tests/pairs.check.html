@@ -21,6 +21,7 @@
     var lastNotLatest = 0;
     var firstNotEarliest = 0;
     var dayListUnsorted = 0;
+    var dayMissing = 0;
     var unreachable = 0;
     var examples = [];
 
@@ -53,6 +54,13 @@
         }
 
         var day = engine.dayJourneys(index, from.id, to.id);
+        engine.pruneJourneys(index, journeys).forEach(function (expected) {
+          if (!day.some(function (actual) {
+            return actual.legs.length === expected.legs.length && actual.legs.every(function (leg, i) {
+              return leg.from === expected.legs[i].from && leg.to === expected.legs[i].to;
+            });
+          })) dayMissing++;
+        });
         if (day.some(function (journey, i) {
           return i > 0 && departureMinute(journey) < departureMinute(day[i - 1]);
         })) {
@@ -61,7 +69,7 @@
       });
     });
 
-    var mismatch = overallBeforeDirect + lastNotLatest + firstNotEarliest + dayListUnsorted;
+    var mismatch = overallBeforeDirect + lastNotLatest + firstNotEarliest + dayListUnsorted + dayMissing;
     var summary = 'PAIRS ' + pairs + ' CONNECTED ' + (pairs - unreachable) +
       ' UNREACHABLE ' + unreachable + ' MISMATCH ' + mismatch;
     return [summary].concat(examples).join('\n');

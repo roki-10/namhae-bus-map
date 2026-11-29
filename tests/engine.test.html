@@ -576,6 +576,11 @@
     eq(E.findJourneys(index, 'A', 'C', 550, { dedupe: 'boarding' }), [boardings[1]]);
   });
 
+  test('dayJourneys shows both boardings on a loop trip', function () {
+    var day = E.dayJourneys(repeatedBoardingIndex(), 'A', 'C');
+    eq(day.map(function (j) { return [j.dep.min, j.arr.min]; }), [[540, 550], [560, 570]]);
+  });
+
   test('equal arrivals compare shown departure before preferring printed departure', function () {
     var index = journeyIndex({
       estimated: { route: '1', stops: ['X', 'A', 'C'] },

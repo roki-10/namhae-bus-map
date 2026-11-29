@@ -172,6 +172,14 @@ class PagesWorkflowTest(unittest.TestCase):
         self.assertIn("uses: actions/deploy-pages@", workflow)
         self.assertIn("pages: write", workflow)
         self.assertIn("id-token: write", workflow)
+        deploy = workflow.split("\n  deploy:\n", 1)[1]
+        self.assertRegex(
+            deploy, r"(?m)^    if: github\.event_name == 'push' && github\.ref == 'refs/heads/main'$"
+        )
+        self.assertRegex(deploy, r"(?m)^    needs: test$")
+        self.assertRegex(
+            deploy, r"(?m)^    concurrency:\n      group: pages\n      cancel-in-progress: false$"
+        )
 
 
 if __name__ == "__main__":

@@ -270,7 +270,7 @@
   }
 
   function dayJourneys(index, from, to) {
-    return pruneJourneys(index, findJourneys(index, from, to, 0, { limit: Infinity }))
+    return pruneJourneys(index, findJourneys(index, from, to, 0, { limit: Infinity, dedupe: 'boarding' }))
       .sort(function (a, b) { return compareDepartures(a, b, false); });
   }
 

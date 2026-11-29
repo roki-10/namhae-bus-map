@@ -27,6 +27,7 @@
   var lastBuses = document.getElementById('last-buses');
   var locateButton = document.getElementById('locate-me');
   var directionsLink = document.getElementById('kakao-directions');
+  var noRouteMessage = '갈아타기 한 번으로 갈 수 있는 버스가 없어요. 남해공용터미널이나 지족을 중간 도착지로 골라 나누어 찾아보세요.';
   var userLocation = null;
   var locationMarker = null;
   var markers = new Map();
@@ -77,10 +78,15 @@
     return node;
   }
 
+  function setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
   function notice(id, text) {
     var node = document.getElementById(id);
-    node.textContent = text;
-    node.hidden = !text;
+    setText(node, text);
+    var hidden = !text;
+    if (node.hidden !== hidden) node.hidden = hidden;
   }
 
   function stopLabel(stop) {
@@ -110,7 +116,7 @@
   }
 
   function refreshLiveMinute() {
-    if (timeEdited || nowPage.hidden || document.hidden) return;
+    if (timeEdited || document.hidden) return;
     var time = clock();
     if (time === timeInput.value) return;
     timeInput.value = time;
@@ -182,11 +188,13 @@
     });
   }
 
-  function renderJourney(journey, tag, waitText, inTimetable) {
+  function renderJourney(journey, tag, waitText) {
     var row = element(tag || 'div', 'journey');
     var details = row;
     if (waitText) {
-      row.appendChild(element('p', 'journey-wait time', waitText));
+      var wait = element('p', 'journey-wait time', waitText);
+      if (timeEdited) wait.classList.add('journey-wait-chosen');
+      row.appendChild(wait);
       details = element('div');
       row.appendChild(details);
     }
@@ -200,8 +208,7 @@
     if (journey.legs.length === 2) {
       var first = journey.legs[0];
       var second = journey.legs[1];
-      var transferText = inTimetable ? '에서 갈아타기' : ' 환승';
-      routeText += ' → ' + index.stopsById[first.to.stop].name + transferText + '(' +
+      routeText += ' → ' + index.stopsById[first.to.stop].name + '에서 갈아타기(' +
         (second.from.min - first.to.min) + '분 대기) → ' + second.route + '번';
     } else {
       routeText += ' 직행';
@@ -226,19 +233,25 @@
     }
     var journeys = engine.dayJourneys(index, from.id, to.id);
     if (!journeys.length) {
-      notice('timetable-status', '갈아타기 한 번으로 갈 수 있는 버스가 없어요');
+      notice('timetable-status', noRouteMessage);
       return;
     }
     var baseMin = engine.toMin(timeInput.value);
     var hasNext = false;
-    journeys.forEach(function (journey) {
-      var row = renderJourney(journey, 'li', '', true);
+    journeys.forEach(function (journey, i) {
+      var row = renderJourney(journey, 'li');
       if (engine.waitMinutes(journey.dep, baseMin) === null) {
         row.classList.add('past');
+        row.prepend(element('span', 'journey-past', '지남'));
       } else if (!hasNext) {
-        row.prepend(element('span', 'journey-next', '▶다음'));
+        var next = element('span', 'journey-next');
+        var visibleLabel = element('span', '', '▶다음');
+        visibleLabel.setAttribute('aria-hidden', 'true');
+        next.append(visibleLabel, element('span', 'visually-hidden', '다음 버스'));
+        row.prepend(next);
         hasNext = true;
       }
+      if (i === journeys.length - 1) row.appendChild(element('span', 'journey-last', '오늘 막차'));
       timetableList.appendChild(row);
     });
     notice('timetable-status', hasNext ? '' : '오늘 남은 버스가 없어요');
@@ -374,23 +387,22 @@
     if (!timetablePage.hidden) renderTimetable(from, to, message);
     if (message) {
       status.textContent = message;
-      summary.textContent = message;
+      setText(summary, message);
       return;
     }
     var info = pairInfo(from.id, to.id);
     if (!info.first) {
-      status.textContent = '갈아타기 한 번으로 갈 수 있는 버스가 없어요';
-      summary.textContent = status.textContent;
-      status.appendChild(element('span', 'notice', ' 남해공용터미널이나 지족을 중간 도착지로 골라 나누어 찾아보세요.'));
+      status.textContent = noRouteMessage;
+      setText(summary, noRouteMessage);
       return;
     }
     // Ask for all candidates first, so duplicate arrivals do not consume the eight rows.
     var baseMin = engine.toMin(timeInput.value);
-    var journeys = uniqueJourneys(engine.findJourneys(index, from.id, to.id, baseMin, { limit: Infinity }));
+    var journeys = uniqueJourneys(engine.findJourneys(index, from.id, to.id, baseMin, { limit: Infinity, dedupe: 'boarding' }));
     if (journeys.length) {
       status.hidden = true;
       count.textContent = journeys.length + '개 경로';
-      summary.textContent = to.name + ' 행 버스 ' + journeys.length + '개, 첫 버스 ' + engine.displayDep(journeys[0].dep).text;
+      setText(summary, to.name + ' 행 버스 ' + journeys.length + '개, 첫 버스 ' + engine.displayDep(journeys[0].dep).text);
       journeys.forEach(function (journey) {
         var wait = engine.waitMinutes(journey.dep, baseMin);
         var waitText = engine.formatWait(wait, journey.dep.estimated, baseMin, !timeEdited);
@@ -398,7 +410,7 @@
       });
     } else {
       status.textContent = '오늘 남은 버스가 없어요';
-      summary.textContent = status.textContent + '. 내일 첫차 ' + engine.displayDep(info.first.dep).text;
+      setText(summary, status.textContent + '. 내일 첫차 ' + engine.displayDep(info.first.dep).text);
       tomorrow.hidden = false;
       tomorrow.appendChild(element('h2', '', '내일 첫차'));
       tomorrow.appendChild(renderJourney(info.first));
@@ -415,11 +427,13 @@
     if (!window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
   }
 
-  function locationFailed() {
+  function locationFailed(error) {
+    var denied = error && error.code === 1;
     userLocation = null;
     locateButton.disabled = false;
-    locateButton.hidden = true;
-    notice('location-notice', '위치를 확인하지 못했어요. 출발 정류장을 이름으로 골라 주세요.');
+    if (denied) locateButton.hidden = true;
+    notice('location-notice', denied ? '위치 권한이 꺼져 있어요. 출발 정류장을 이름으로 골라 주세요.' :
+      '위치를 확인하지 못했어요. 다시 시도해 주세요.');
     refresh();
   }
 
@@ -723,6 +737,7 @@
     applyFontSize: applyFontSize,
     setClock: setClock,
     refresh: refresh,
+    tick: refreshLiveMinute,
     useLocation: useLocation
   };
   window.setInterval(refreshLiveMinute, 30000);

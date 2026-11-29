@@ -79,7 +79,7 @@
   .time-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: end; margin-top: .4rem; }
   .page-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin-block: .85rem 1.15rem; }
   #departure-time, .time { font-family: var(--font-time); font-variant-numeric: tabular-nums; }
-  .notice, .journey-route, .journey-notes, .sources { overflow-wrap: anywhere; }
+  .notice, .journey-route, .journey-notes, .page-tabs button { word-break: keep-all; overflow-wrap: anywhere; }
   .notice { margin-top: .5rem; color: var(--muted); font-size: .85rem; }
   .now-content { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 1rem; }
   .results-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .4rem; }
@@ -87,7 +87,9 @@
   #result-status { margin-top: .5rem; }
   .journey { padding-block: .7rem; border-bottom: 1px solid var(--line); }
   #journey-list .journey { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: .5rem; }
+  :root:is([data-font-size="larger"], [data-font-size="largest"]) #journey-list .journey { grid-template-columns: minmax(0, 1fr); }
   .journey-wait { font-size: 1.4rem; font-weight: 700; line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }
+  :root:is([data-font-size="larger"], [data-font-size="largest"]) .journey-wait-chosen { font-size: 1.1rem; }
   .journey-times { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; }
   .journey-times span { display: inline-block; }
   .journey-route { margin-top: .15rem; }
@@ -97,7 +99,8 @@
   #timetable-list .journey { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .55rem; }
   #timetable-list .past { color: var(--muted); }
   #timetable-list .journey-notes { flex-basis: 100%; }
-  .journey-next { color: var(--accent); font-weight: 700; white-space: nowrap; }
+  .journey-next, .journey-past, .journey-last { font-weight: 700; white-space: nowrap; }
+  .journey-next { color: var(--accent); }
   .last-buses { margin-top: 1rem; display: grid; gap: .65rem; }
   .last-outbound { background: var(--surface); border: 1px solid var(--accent); border-radius: .35rem; padding: .65rem; }
   .last-buses h2 { margin-bottom: .3rem; }
@@ -106,7 +109,7 @@
   .early-warning { color: var(--accent); font-size: .85rem; font-weight: 700; margin-top: .2rem; }
   .direct-label { font-size: .85rem; font-weight: 700; margin-top: .5rem; }
   #tomorrow-first { margin-top: .7rem; }
-  .sources { margin-top: 1.4rem; padding-top: .8rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; }
+  .sources { margin-top: 1.4rem; padding-top: .8rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
   .sources p, .sources ul { margin-top: .45rem; }
   #all-notes li + li { margin-top: .3rem; }
   #source-list a, .map-popup-link, #kakao-directions { display: inline-flex; align-items: center; min-height: var(--target); }
@@ -243,18 +246,18 @@
       <section id="last-outbound" class="last-outbound" aria-label="오늘 마지막 버스"></section>
       <section id="last-return" aria-label="돌아오는 막차"></section>
     </div>
-    <footer class="sources"><h2>시간표와 안내</h2><ul id="source-list"></ul>
-      <p>계절별로 시간이 바뀔 수 있어요 · 문의 <span id="contact" class="phone"></span></p>
-      <p>국토교통부 전국 버스정류장 위치정보 (2026-11-09)</p>
-      <p>시간표에 없는 시각은 ‘약’으로 표시해요. 추정 출발은 2분 일찍 안내해요. 실시간 도착 정보가 아니에요.</p>
-      <ul id="all-notes"></ul>
-      <p id="osm-attribution" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
-    </footer>
   </section>
   <section id="timetable" aria-labelledby="tab-timetable" hidden>
     <p id="timetable-status" role="status" hidden></p>
     <ol id="timetable-list"></ol>
   </section>
+  <footer class="sources"><h2>시간표와 안내</h2><ul id="source-list"></ul>
+    <p>계절별로 시간이 바뀔 수 있어요 · 문의 <span id="contact" class="phone"></span></p>
+    <p>국토교통부 전국 버스정류장 위치정보 (2026-11-09)</p>
+    <p>시간표에 없는 시각은 ‘약’으로 표시해요. 추정 출발은 2분 일찍 안내해요. 실시간 도착 정보가 아니에요.</p>
+    <ul id="all-notes"></ul>
+    <p id="osm-attribution" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
+  </footer>
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog">
       <div class="heading-row">
