@@ -23,6 +23,11 @@ MAX_NEIGHBOR_KM = 8.0  # 지금 데이터의 최댓값 6.84 km(194번 수산→�
 EXPECTED_ROUTES = {
     "500", "501", "502", "503", "504",
     "701", "040", "802", "803", "804", "805", "806", "194", "801",
+    "060", "401", "402", "403", "404", "405", "406", "407", "408",
+}
+LINE_PINS = {
+    "남면선": [("408", "06:20", "06:56"), ("402", "20:15", "21:05"), ("406", "06:50", "07:43"),
+              ("408", "20:40", "21:10"), ("060", "06:45", "07:21"), ("407", "19:05", "20:01")],
 }
 
 
@@ -34,6 +39,11 @@ def load():
 def to_min(hhmm):
     h, m = hhmm.split(":")
     return int(h) * 60 + int(m)
+
+
+def printed_span(trip):
+    printed = [t for t in trip["times"] if t is not None]
+    return printed[0], printed[-1]
 
 
 def time_at(trip, pattern, stop):
@@ -255,8 +265,18 @@ class TimetableDataTest(unittest.TestCase):
         routes = {p["route"] for p in self.patterns.values()}
         self.assertEqual(routes, EXPECTED_ROUTES)
 
+    def test_line_pins(self):
+        for line, pins in LINE_PINS.items():
+            for route, first, last in pins:
+                with self.subTest(line=line, route=route, first=first):
+                    found = [t for t in self.trips
+                             if self.patterns[t["pattern"]]["line"] == line
+                             and self.patterns[t["pattern"]]["route"] == route
+                             and printed_span(t) == (first, last)]
+                    self.assertEqual(len(found), 1)
+
     def test_pattern_shape(self):
-        lines = {"상주·미조선", "창선선"}
+        lines = {"남면선", "상주·미조선", "창선선"}
         for pid, pattern in self.patterns.items():
             with self.subTest(pattern=pid):
                 m = PATTERN_ID_RE.match(pid)
@@ -277,7 +297,8 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(meta["contact"], "남흥여객 055-863-3506")
         self.assertEqual(
             [(s["line"], s["revision"]) for s in meta["sources"]],
-            [("상주·미조선", "2025.12"), ("창선선-1", "2026.08"), ("창선선-2", "2025.10")],
+            [("남면선", "2025.10"), ("상주·미조선", "2025.12"),
+             ("창선선-1", "2026.08"), ("창선선-2", "2025.10")],
         )
         for s in meta["sources"]:
             self.assertTrue(s["url"].startswith("https://www.namhae.go.kr/tour/_res/tour/img/sub/bus_time_img0"))
