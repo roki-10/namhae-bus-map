@@ -2,3 +2,5 @@ stops_download/
 *.csv
 __pycache__/
 .superpowers/
+build/
+source-images/

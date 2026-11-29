@@ -1,0 +1,1018 @@
+<title>남해 버스 지도</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Phone: map above planner. Desktop: 380px planner beside a full-height map. */
+  :root {
+    --bg: #f3f7f8;
+    --surface: #ffffff;
+    --fg: #19393f;
+    --muted: #536b72;
+    --line: #c5d4d8;
+    --accent: #006b78;
+    --font-ui: 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-time: 'Noto Sans KR', system-ui, sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #16292f; --surface: #20373e; --fg: #edf5f5;
+      --muted: #b1c7cc; --line: #476169; --accent: #88d6dc;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #16292f; --surface: #20373e; --fg: #edf5f5;
+    --muted: #b1c7cc; --line: #476169; --accent: #88d6dc;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.6 var(--font-ui); }
+  [hidden] { display: none !important; }
+  .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  ::selection { background: var(--accent); color: var(--surface); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  button, input { font: inherit; color: inherit; }
+  button { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 12px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:disabled { color: var(--muted); cursor: wait; }
+  input { width: 100%; min-width: 0; min-height: 46px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); caret-color: var(--accent); }
+  input::placeholder { color: var(--muted); opacity: 1; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: 23px; letter-spacing: -0.025em; }
+  h2 { font-size: 17px; letter-spacing: -0.02em; }
+  ol, ul { margin: 0; padding: 0; list-style: none; }
+  .app { height: 100%; min-width: 0; display: grid; grid-template-rows: 45% minmax(0, 1fr); }
+  .map-area { position: relative; min-width: 0; min-height: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+  #map { width: 100%; height: 100%; background: var(--bg); }
+  .map-caption { position: absolute; z-index: 800; top: 12px; left: 12px; right: 64px; width: fit-content; max-width: calc(100% - 76px); padding: 5px 9px; background: var(--surface); color: var(--muted); border-radius: 4px; font-size: 12px; pointer-events: none; }
+  .map-tools { position: absolute; z-index: 800; bottom: 25px; right: 12px; display: grid; gap: 6px; }
+  .panel { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-color: var(--line) var(--bg); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px max(24px, env(safe-area-inset-bottom, 0px)); }
+  .subtitle, .muted, .estimated { color: var(--muted); }
+  .subtitle { margin-top: 3px; font-size: 13px; }
+  .planner { margin-top: 20px; }
+  .stop-fields { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); gap: 8px; align-items: end; }
+  .field { min-width: 0; display: grid; gap: 4px; }
+  .field label { font-size: 12px; font-weight: 700; color: var(--muted); }
+  #from-field { grid-column: 1; grid-row: 1; }
+  #to-field { grid-column: 3; grid-row: 1; }
+  #swap-stops { grid-column: 2; grid-row: 1; font-size: 23px; padding-inline: 8px; height: 46px; }
+  .time-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; margin-top: 12px; }
+  #departure-time, .time { font-family: var(--font-time); font-variant-numeric: tabular-nums; }
+  .notice { margin-top: 10px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .results { margin-top: 26px; }
+  .results-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  #result-count { color: var(--muted); font-size: 12px; }
+  #result-status { margin-top: 10px; }
+  .journey { padding-block: 14px; border-bottom: 1px solid var(--line); }
+  .journey-times { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
+  .journey-route { margin-top: 3px; overflow-wrap: anywhere; }
+  .journey-duration { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .journey-notes { margin-top: 7px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .journey-notes li + li { margin-top: 5px; }
+  .last-buses { margin-top: 20px; display: grid; gap: 12px; }
+  .last-outbound { background: var(--surface); border: 1px solid var(--accent); border-radius: 6px; padding: 12px; }
+  .last-return { padding-inline: 1px; }
+  .last-buses h2 { font-size: 14px; margin-bottom: 6px; }
+  .last-buses .journey { border: 0; padding-block: 4px; }
+  .last-buses .journey-times, #tomorrow-first .journey-times { font-size: 18px; }
+  .early-warning { color: var(--accent); font-size: 12px; font-weight: 700; margin-top: 4px; }
+  .direct-label { font-size: 12px; font-weight: 700; margin-top: 10px; }
+  #tomorrow-first { margin-top: 14px; }
+  .sources { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+  .sources h2 { font-size: 12px; margin-bottom: 6px; }
+  .sources p, .sources ul { margin-top: 9px; }
+  .sources li + li { margin-top: 6px; }
+  .phone { user-select: text; white-space: nowrap; }
+  .popup-name { font-size: 16px; }
+  .popup-lines { color: var(--muted); font-size: 12px; margin-block: 4px 10px; }
+  .popup-actions { display: flex; gap: 6px; margin-bottom: 10px; }
+  .place-label { color: var(--muted); font: 500 11px/22px var(--font-ui); text-align: center; white-space: nowrap; pointer-events: none !important; }
+  .place-label span { background: var(--bg); padding: 1px 4px; border-radius: 3px; pointer-events: none; }
+  @media (min-width: 900px) {
+    .app { grid-template-rows: minmax(0, 1fr); grid-template-columns: 380px minmax(0, 1fr); }
+    .panel { grid-row: 1; grid-column: 1; padding-block-start: 28px; }
+    .map-area { grid-row: 1; grid-column: 2; border-bottom: 0; border-left: 1px solid var(--line); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+  }
+
+  /* Leaflet 1.9.4 essentials, inlined for the Artifact stylesheet policy. */
+  .leaflet-container { overflow: hidden; position: relative; outline-offset: -3px; -webkit-tap-highlight-color: var(--line); font: 13px/1.5 var(--font-ui); touch-action: none; }
+  .leaflet-pane, .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-tile-container, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-zoom-box, .leaflet-image-layer, .leaflet-layer { position: absolute; left: 0; top: 0; }
+  .leaflet-container img.leaflet-tile { max-width: none !important; max-height: none !important; width: 256px; padding: 0; }
+  .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow { user-select: none; -webkit-user-drag: none; }
+  .leaflet-tile { filter: inherit; visibility: hidden; }
+  .leaflet-tile-loaded { visibility: inherit; }
+  .leaflet-container .leaflet-overlay-pane svg { max-width: none !important; max-height: none !important; }
+  .leaflet-pane { z-index: 400; }
+  .leaflet-tile-pane { z-index: 200; }
+  .leaflet-overlay-pane { z-index: 400; }
+  .leaflet-shadow-pane { z-index: 500; }
+  .leaflet-marker-pane { z-index: 600; }
+  .leaflet-tooltip-pane { z-index: 650; }
+  .leaflet-popup-pane { z-index: 700; }
+  .leaflet-map-pane canvas { z-index: 100; }
+  .leaflet-map-pane svg { z-index: 200; }
+  .leaflet-zoom-animated { transform-origin: 0 0; }
+  .leaflet-zoom-anim .leaflet-zoom-animated { transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1); }
+  .leaflet-zoom-anim .leaflet-tile, .leaflet-pan-anim .leaflet-tile { transition: none; }
+  .leaflet-zoom-anim .leaflet-zoom-hide { visibility: hidden; }
+  .leaflet-interactive { cursor: pointer; }
+  .leaflet-grab { cursor: grab; }
+  .leaflet-dragging .leaflet-grab, .leaflet-dragging .leaflet-interactive { cursor: grabbing; }
+  .leaflet-pane > svg path { pointer-events: none; }
+  .leaflet-pane > svg path.leaflet-interactive { pointer-events: auto; }
+  .leaflet-control { position: relative; z-index: 800; pointer-events: auto; float: left; clear: both; }
+  .leaflet-top, .leaflet-bottom { position: absolute; z-index: 1000; pointer-events: none; }
+  .leaflet-top { top: 0; } .leaflet-right { right: 0; } .leaflet-bottom { bottom: 0; } .leaflet-left { left: 0; }
+  .leaflet-right .leaflet-control { float: right; }
+  .leaflet-top .leaflet-control { margin-top: 12px; }
+  .leaflet-bottom .leaflet-control { margin-bottom: 8px; }
+  .leaflet-left .leaflet-control { margin-left: 12px; }
+  .leaflet-right .leaflet-control { margin-right: 12px; }
+  .leaflet-bar { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface); }
+  .leaflet-bar a { display: block; width: 42px; height: 42px; line-height: 42px; text-align: center; background: var(--surface); color: var(--fg); text-decoration: none; font-size: 24px; }
+  .leaflet-bar a + a { border-top: 1px solid var(--line); }
+  .leaflet-bar a:hover { background: var(--bg); }
+  .leaflet-bar a.leaflet-disabled { color: var(--muted); cursor: default; }
+  .leaflet-container .leaflet-control-attribution { margin: 0; padding: 2px 6px; background: var(--surface); color: var(--muted); font-size: 10px; max-width: 100%; }
+  .leaflet-popup { position: absolute; text-align: center; margin-bottom: 20px; }
+  .leaflet-popup-content-wrapper { padding: 1px; text-align: left; border-radius: 8px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
+  .leaflet-popup-content { margin: 16px 24px 16px 16px; min-width: 190px; max-width: 250px; overflow-wrap: anywhere; }
+  .leaflet-container a.leaflet-popup-close-button { position: absolute; top: 0; right: 0; width: 30px; height: 30px; font-size: 22px; color: var(--muted); text-align: center; text-decoration: none; }
+  .leaflet-popup-tip-container { width: 40px; height: 20px; position: absolute; left: 50%; margin-top: -1px; margin-left: -20px; overflow: hidden; pointer-events: none; }
+  .leaflet-popup-tip { width: 17px; height: 17px; padding: 1px; margin: -10px auto 0; transform: rotate(45deg); background: var(--surface); border: 1px solid var(--line); }
+  .leaflet-tooltip { position: absolute; padding: 3px 7px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; font-size: 12px; pointer-events: none; user-select: none; }
+  .leaflet-div-icon { background: var(--surface); border: 1px solid var(--line); }
+  .leaflet-container .leaflet-control-attribution a { color: var(--accent); }
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<main id="bus-app" class="app" lang="ko">
+  <section class="map-area" aria-label="버스 노선 지도">
+    <div id="map" role="region" aria-label="정류장을 눌러 출발과 도착을 고르는 지도"></div>
+    <p id="map-caption" class="map-caption">정류장을 눌러 출발·도착 선택</p>
+    <div class="map-tools">
+      <button id="locate-me" type="button" hidden>📍 내 위치</button>
+      <button id="fit-map" type="button">전체 노선</button>
+    </div>
+  </section>
+  <section id="planner-panel" class="panel" aria-label="버스 경로 찾기">
+    <header><h1>남해 버스 지도</h1><p class="subtitle">상주·미조선과 창선선 · 한 번까지 갈아타기</p></header>
+    <form id="planner" class="planner">
+      <div class="stop-fields">
+        <div id="from-field" class="field"><label for="from-stop">출발 정류장</label><input id="from-stop" list="stop-options" value="남해공용터미널" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done"></div>
+        <button id="swap-stops" type="button" aria-label="출발과 도착 바꾸기">⇅</button>
+        <div id="to-field" class="field"><label for="to-stop">도착 정류장</label><input id="to-stop" list="stop-options" value="상주" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done"></div>
+      </div>
+      <datalist id="stop-options"></datalist>
+      <div class="time-row"><div class="field"><label for="departure-time">출발 시각 · 한국 시간</label><input id="departure-time" type="time" required></div><button id="time-now" type="button">지금</button></div>
+      <p id="selection-notice" class="notice" hidden></p>
+      <p id="location-notice" class="notice" role="status" hidden></p>
+      <p id="map-notice" class="notice" role="status" hidden></p>
+    </form>
+    <section id="results" class="results" aria-labelledby="results-title">
+      <p id="results-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
+      <div class="results-heading"><h2 id="results-title">탈 수 있는 버스</h2><span id="result-count"></span></div>
+      <p id="result-status" hidden></p>
+      <ol id="journey-list"></ol>
+      <div id="tomorrow-first" hidden></div>
+      <div id="last-buses" class="last-buses" hidden>
+        <section id="last-outbound" class="last-outbound" aria-label="오늘 마지막 버스"></section>
+        <section id="last-return" class="last-return" aria-label="돌아오는 막차"></section>
+      </div>
+    </section>
+    <footer class="sources"><h2>시간표와 안내</h2><ul id="source-list"></ul>
+      <p>계절별로 시간이 바뀔 수 있어요 · 문의 <span id="contact" class="phone"></span></p>
+      <p>국토교통부 전국 버스정류장 위치정보 (2026-11-09)</p>
+      <p>시간표에 없는 시각은 ‘약’으로 표시해요. 추정 출발은 2분 일찍 안내해요. 실시간 도착 정보가 아니에요.</p>
+      <ul id="all-notes"></ul>
+      <p id="osm-attribution" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
+    </footer>
+  </section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>window.NAMHAE_DATA = {"timetables": {"meta": {"sources": [{"line": "상주·미조선", "url": "https://www.namhae.go.kr/tour/_res/tour/img/sub/bus_time_img005_202512.jpg", "revision": "2025.12"}, {"line": "창선선-1", "url": "https://www.namhae.go.kr/tour/_res/tour/img/sub/bus_time_img007_202608.jpg", "revision": "2026.08"}, {"line": "창선선-2", "url": "https://www.namhae.go.kr/tour/_res/tour/img/sub/bus_time_img008_202510.jpg", "revision": "2025.10"}], "contact": "남흥여객 055-863-3506", "notes": [{"pattern": "504-in-1950", "stop": null, "text": "미조 19:50 출발 막차는 번호가 504로 인쇄되었지만 색은 501과 같아 경로가 확실하지 않습니다. 두 경로에 공통인 정류장만 표시합니다. 남흥여객에 확인하세요."}, {"pattern": "806-out", "stop": "가인", "text": "806번 가인: 시간표에 14:40으로 인쇄되어 있지만 앞뒤 시각(수산 11:30, 11:52)과 맞지 않아 추정 시각으로 표시합니다."}, {"pattern": null, "stop": "삼동면사무소", "text": "창선선 801·802·803·804·805·806번의 삼동면사무소 출발·도착은 시간표에 시각이 없어 넣지 않았습니다."}, {"pattern": "806-out", "stop": null, "text": "806번은 수산(11:52) 이후 당저1리·당저2리·지족·삼동면사무소 구간의 시각이 시간표에 없어 그 구간을 넣지 않았습니다."}, {"pattern": "804-in-1050", "stop": null, "text": "804번 부두주차장 10:50 출발은 시간표에 옥천·수산 시각이 없고 걸리는 시간이 짧아 그 정류장을 지나지 않을 수 있어요. 두 경로에 공통인 정류장만 표시합니다."}]}, "patterns": {"500-out": {"route": "500", "line": "상주·미조선", "color": "#e60121", "stops": ["남해공용터미널", "남해전통시장", "사거리", "효자문삼거리", "유배문학관", "소입현", "대입현", "다정", "금석", "다천", "고모", "이동", "성현", "복곡1주차장"]}, "500-in": {"route": "500", "line": "상주·미조선", "color": "#e60121", "stops": ["복곡1주차장", "성현", "이동", "고모", "다천", "금석", "다정", "대입현", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "남해공용터미널"]}, "501-out": {"route": "501", "line": "상주·미조선", "color": "#009a44", "stops": ["남해공용터미널", "남해전통시장", "사거리", "효자문삼거리", "유배문학관", "소입현", "대입현", "다정", "금석", "다천", "고모", "이동", "성현", "금평", "원천", "벽련", "두모", "신보탄", "금양", "상주", "상주해수욕장", "금포", "천하", "송정해수욕장", "송정(미조)", "초전", "삼정계", "본촌", "미조·사항"]}, "501-in": {"route": "501", "line": "상주·미조선", "color": "#009a44", "stops": ["미조·사항", "본촌", "삼정계", "초전", "송정(미조)", "송정해수욕장", "천하", "금포", "상주해수욕장", "상주", "금양", "신보탄", "두모", "벽련", "원천", "금평", "성현", "이동", "고모", "다천", "금석", "다정", "대입현", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "남해공용터미널"]}, "501-in-0650": {"route": "501", "line": "상주·미조선", "color": "#009a44", "stops": ["설리(쏠비치)", "미조·사항", "본촌", "삼정계", "초전", "송정(미조)", "송정해수욕장", "천하", "금포", "상주해수욕장", "상주", "금양", "신보탄", "두모", "벽련", "원천", "금평", "성현", "이동", "고모", "다천", "금석", "다정", "대입현", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "남해공용터미널"]}, "502-out": {"route": "502", "line": "상주·미조선", "color": "#f08300", "stops": ["남해공용터미널", "남해전통시장", "사거리", "효자문삼거리", "유배문학관", "소입현", "대입현", "다정", "금석", "다천", "고모", "이동", "성현", "금평", "원천", "벽련", "두모", "소량", "대량마을", "금양", "상주", "상주해수욕장", "금포", "천하", "송정해수욕장", "송남", "설리스카이워크", "설리(쏠비치)", "설리정류장", "소설리", "답하", "팔랑", "미조·사항"]}, "502-in": {"route": "502", "line": "상주·미조선", "color": "#f08300", "stops": ["미조·사항", "팔랑", "답하", "소설리", "설리정류장", "설리(쏠비치)", "설리스카이워크", "송남", "송정해수욕장", "천하", "금포", "상주해수욕장", "상주", "금양", "대량마을", "소량", "두모", "벽련", "원천", "금평", "성현", "이동", "고모", "다천", "금석", "다정", "대입현", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "남해공용터미널"]}, "503-out": {"route": "503", "line": "상주·미조선", "color": "#a64a97", "stops": ["남해공용터미널", "남해전통시장", "사거리", "효자문삼거리", "유배문학관", "소입현", "대입현", "다정", "금석", "다천", "고모", "이동", "성현", "금평", "원천", "벽련", "두모", "소량", "대량마을", "금양", "상주", "상주해수욕장", "금포", "천하", "송정해수욕장", "송정(미조)", "초전", "삼정계", "본촌", "미조·사항"]}, "503-in": {"route": "503", "line": "상주·미조선", "color": "#a64a97", "stops": ["미조·사항", "본촌", "삼정계", "초전", "송정(미조)", "송정해수욕장", "천하", "금포", "상주해수욕장", "상주", "금양", "대량마을", "소량", "두모", "벽련", "원천", "금평", "성현", "이동", "고모", "다천", "금석", "다정", "대입현", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "남해공용터미널"]}, "504-out": {"route": "504", "line": "상주·미조선", "color": "#0168b7", "stops": ["남해공용터미널", "남해전통시장", "사거리", "효자문삼거리", "유배문학관", "소입현", "대입현", "다정", "금석", "다천", "고모", "이동", "성현", "금평", "원천", "벽련", "두모", "신보탄", "금양", "상주", "상주해수욕장", "금포", "천하", "송정해수욕장", "송남", "설리스카이워크", "설리(쏠비치)", "설리정류장", "소설리", "답하", "팔랑", "미조·사항"]}, "504-in": {"route": "504", "line": "상주·미조선", "color": "#0168b7", "stops": ["미조·사항", "팔랑", "답하", "소설리", "설리정류장", "설리(쏠비치)", "설리스카이워크", "송남", "송정해수욕장", "천하", "금포", "상주해수욕장", "상주", "금양", "신보탄", "두모", "벽련", "원천", "금평", "성현", "이동", "고모", "다천", "금석", "다정", "대입현", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "남해공용터미널"]}, "504-in-1950": {"route": "504", "line": "상주·미조선", "color": "#0168b7", "stops": ["미조·사항", "송정해수욕장", "천하", "금포", "상주해수욕장", "상주", "금양", "신보탄", "두모", "벽련", "원천", "금평", "성현", "이동", "고모", "다천", "금석", "다정", "대입현", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "남해공용터미널"]}, "701-loop-0640": {"route": "701", "line": "창선선", "color": "#009a44", "stops": ["남해공용터미널", "남해전통시장", "사거리", "효자문삼거리", "유배문학관", "소입현", "토촌", "섬호", "초양(남해)", "광두", "고모마을", "이동", "장전마을", "난음", "시문", "수곡", "고암·북섬", "수장포", "지족", "삼동면사무소", "지족", "당저2리", "당저1리", "수산", "부윤1리", "오용", "연곡마을앞", "송정(창선)", "천포", "가인", "고두", "언포", "식포", "오용", "부윤1리", "수산", "당저1리", "당저2리", "지족", "삼동면사무소", "지족", "수장포", "고암·북섬", "수곡", "시문", "난음", "장전마을", "이동", "고모마을", "광두", "초양(남해)", "섬호", "토촌", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "유림오거리", "남해공용터미널"]}, "701-loop-1810": {"route": "701", "line": "창선선", "color": "#009a44", "stops": ["남해공용터미널", "남해전통시장", "사거리", "효자문삼거리", "유배문학관", "소입현", "토촌", "섬호", "초양(남해)", "광두", "고모마을", "이동", "장전마을", "난음", "시문", "수곡", "고암·북섬", "수장포", "지족", "삼동면사무소", "지족", "당저2리", "당저1리", "수산", "부윤1리", "오용", "언포", "고두", "가인", "천포", "송정(창선)", "연곡마을앞", "연곡", "오용", "부윤1리", "수산", "당저1리", "당저2리", "지족", "삼동면사무소", "지족", "수장포", "고암·북섬", "수곡", "시문", "난음", "장전마을", "이동", "고모마을", "광두", "초양(남해)", "섬호", "토촌", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "유림오거리", "남해공용터미널"]}, "040-loop-0730": {"route": "040", "line": "창선선", "color": "#e50022", "stops": ["남해공용터미널", "남해전통시장", "사거리", "효자문삼거리", "유배문학관", "소입현", "대입현", "다정", "금석", "다천", "고모", "이동", "장전마을", "난음", "난양마을", "영지마을", "시문", "수곡", "고암·북섬", "수장포", "지족", "당저2리", "당저1리", "수산", "부윤1리", "오용", "언포", "고두", "가인", "천포", "송정(창선)", "연곡마을앞", "장포", "부윤2리", "대산골", "수산", "당저1리", "당저2리", "지족", "수장포", "고암·북섬", "수곡", "시문", "난음", "장전마을", "이동", "고모", "다천", "금석", "다정", "대입현", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "유림오거리", "남해공용터미널"]}, "040-loop-1330": {"route": "040", "line": "창선선", "color": "#e50022", "stops": ["남해공용터미널", "남해전통시장", "사거리", "효자문삼거리", "유배문학관", "소입현", "대입현", "다정", "금석", "다천", "고모", "이동", "장전마을", "난음", "난양마을", "영지마을", "시문", "수곡", "고암·북섬", "수장포", "지족", "당저2리", "당저1리", "수산", "대산골", "부윤2리", "장포", "연곡마을앞", "송정(창선)", "천포", "가인", "고두", "언포", "오용", "부윤1리", "수산", "당저1리", "당저2리", "지족", "수장포", "고암·북섬", "수곡", "시문", "난음", "장전마을", "이동", "고모", "다천", "금석", "다정", "대입현", "소입현", "유배문학관", "효자문삼거리", "사거리", "남해전통시장", "유림오거리", "남해공용터미널"]}, "802-out": {"route": "802", "line": "창선선", "color": "#f38401", "stops": ["지족", "신흥", "사포·버든", "사포마을앞", "광천앞", "보천", "서대마을앞", "고순", "율도", "소벽마을", "대벽", "단항", "초양(사천)", "대방사거리", "각산사거리", "대방초교", "부두주차장"]}, "802-in": {"route": "802", "line": "창선선", "color": "#f38401", "stops": ["부두주차장", "대방초교", "각산사거리", "대방사거리", "초양(사천)", "단항", "대벽", "소벽마을", "율도", "고순", "서대마을앞", "보천", "광천앞", "사포마을앞", "사포·버든", "신흥", "지족"]}, "802-in-1220": {"route": "802", "line": "창선선", "color": "#f38401", "stops": ["대방사거리", "초양(사천)", "단항", "대벽", "소벽마을", "율도", "고순", "서대마을앞", "보천", "광천앞", "사포마을앞", "사포·버든", "신흥", "지족"]}, "803-out": {"route": "803", "line": "창선선", "color": "#a64a97", "stops": ["지족", "당저2리", "당저1리", "수산", "대산골", "부윤2리", "장포", "대곡", "적량", "연곡마을앞", "연곡", "오용", "부윤1리", "수산리앞", "상죽", "상신마을앞", "상신마을", "동대", "신촌", "곤유", "당항", "냉천", "단항마을", "초양(사천)", "대방사거리", "각산사거리", "대방초교", "부두주차장"]}, "803-out-0900": {"route": "803", "line": "창선선", "color": "#a64a97", "stops": ["지족", "당저2리", "당저1리", "수산", "대산골", "부윤2리", "장포", "대곡", "적량", "연곡마을앞", "연곡", "오용", "부윤1리", "수산리앞", "상죽", "상신마을앞", "상신마을", "동대", "신촌", "곤유", "당항", "냉천", "단항마을", "초양(사천)", "대방사거리"]}, "804-out": {"route": "804", "line": "창선선", "color": "#0267b6", "stops": ["지족", "당저2리", "당저1리", "수산", "옥천", "신흥", "사포·버든", "사포마을앞", "광천앞", "보천", "서대마을앞", "고순", "율도", "소벽마을", "대벽", "단항", "초양(사천)", "대방사거리"]}, "804-out-1000": {"route": "804", "line": "창선선", "color": "#0267b6", "stops": ["지족", "당저2리", "당저1리", "수산", "옥천", "신흥", "사포·버든", "사포마을앞", "광천앞", "보천", "서대마을앞", "고순", "율도", "소벽마을", "대벽", "단항", "초양(사천)", "대방사거리", "각산사거리", "대방초교", "부두주차장"]}, "804-in": {"route": "804", "line": "창선선", "color": "#0267b6", "stops": ["대방사거리", "초양(사천)", "단항", "대벽", "소벽마을", "율도", "고순", "서대마을앞", "보천", "광천앞", "사포마을앞", "사포·버든", "신흥", "옥천", "수산", "당저1리", "당저2리", "지족"]}, "804-in-1050": {"route": "804", "line": "창선선", "color": "#0267b6", "stops": ["부두주차장", "대방초교", "각산사거리", "대방사거리", "초양(사천)", "단항", "대벽", "소벽마을", "율도", "고순", "서대마을앞", "보천", "광천앞", "사포마을앞", "사포·버든", "신흥", "지족"]}, "804-in-1320": {"route": "804", "line": "창선선", "color": "#0267b6", "stops": ["부두주차장", "대방초교", "각산사거리", "대방사거리", "초양(사천)", "단항", "대벽", "소벽마을", "율도", "고순", "서대마을앞", "보천", "광천앞", "사포마을앞", "사포·버든", "신흥", "옥천", "수산", "당저1리", "당저2리", "지족"]}, "805-loop": {"route": "805", "line": "창선선", "color": "#6fa930", "stops": ["수산", "대산골", "부윤2리", "장포", "대곡", "적량", "연곡마을앞", "연곡", "오용", "부윤1리", "수산", "당저1리", "당저2리", "지족"]}, "805-loop-1725": {"route": "805", "line": "창선선", "color": "#6fa930", "stops": ["지족", "당저2리", "당저1리", "수산", "대산골", "부윤2리", "장포", "대곡", "적량", "연곡마을앞", "연곡", "오용", "부윤1리", "수산", "당저1리", "당저2리", "지족"]}, "806-out": {"route": "806", "line": "창선선", "color": "#02aaea", "stops": ["지족", "당저2리", "당저1리", "수산", "부윤1리", "오용", "언포", "고두", "가인", "천포", "송정(창선)", "연곡마을앞", "연곡", "오용", "부윤1리", "수산"]}, "801-out": {"route": "801", "line": "창선선", "color": "#019a43", "stops": ["지족", "당저2리", "당저1리", "수산리앞", "상죽", "상신마을앞", "상신마을", "동대", "신촌", "곤유", "당항", "냉천", "단항마을", "초양(사천)", "대방사거리", "각산사거리", "대방초교", "부두주차장"]}, "801-out-0820": {"route": "801", "line": "창선선", "color": "#e60121", "stops": ["지족", "당저2리", "당저1리", "수산리앞", "상죽", "상신마을앞", "상신마을", "동대", "신촌", "곤유", "당항", "냉천", "단항마을", "초양(사천)", "대방사거리"]}, "801-in": {"route": "801", "line": "창선선", "color": "#019a43", "stops": ["부두주차장", "대방초교", "각산사거리", "대방사거리", "초양(사천)", "단항마을", "냉천", "당항", "곤유", "신촌", "동대", "상신마을", "상신마을앞", "상죽", "수산리앞", "당저1리", "당저2리", "지족"]}, "801-in-0850": {"route": "801", "line": "창선선", "color": "#e60121", "stops": ["대방사거리", "초양(사천)", "단항마을", "냉천", "당항", "곤유", "신촌", "동대", "상신마을", "상신마을앞", "상죽", "수산리앞", "옥천", "수산리앞", "당저1리", "당저2리", "지족"]}, "801-in-0955": {"route": "801", "line": "창선선", "color": "#e60121", "stops": ["대방사거리", "초양(사천)", "단항마을", "냉천", "당항", "곤유", "신촌", "동대", "상신마을", "상신마을앞", "상죽", "수산리앞", "당저1리", "당저2리", "지족"]}, "194-out": {"route": "194", "line": "창선선", "color": "#111111", "stops": ["지족", "수산리앞", "단항마을", "대방사거리", "부두주차장"]}, "194-in": {"route": "194", "line": "창선선", "color": "#111111", "stops": ["부두주차장", "대방사거리", "단항마을", "수산리앞", "지족"]}}, "trips": [{"pattern": "503-out", "times": ["06:30", null, null, null, null, null, null, null, null, null, null, "06:43", null, null, null, null, "06:56", null, "07:01", null, "07:08", null, null, null, null, null, null, null, null, "07:18"]}, {"pattern": "501-out", "times": ["07:25", null, null, null, null, null, null, null, null, null, null, "07:38", null, null, null, null, null, null, null, "07:54", null, null, null, null, null, null, null, null, "08:04"]}, {"pattern": "500-out", "times": ["08:00", null, null, null, null, null, null, null, null, null, null, "08:13", null, "08:21"]}, {"pattern": "501-out", "times": ["08:30", null, null, null, null, null, null, null, null, null, null, "08:43", null, null, null, null, null, null, null, "08:59", null, null, null, null, null, null, null, null, "09:13"]}, {"pattern": "502-out", "times": ["09:50", null, null, null, null, null, null, null, null, null, null, "10:03", null, null, null, null, "10:16", null, "10:21", null, "10:28", null, null, null, null, "10:42", null, "10:46", null, null, null, null, "10:52"]}, {"pattern": "501-out", "times": ["10:50", null, null, null, null, null, null, null, null, null, null, "11:03", null, null, null, null, null, null, null, "11:19", null, null, null, null, null, null, null, null, "11:35"]}, {"pattern": "504-out", "times": ["11:50", null, null, null, null, null, null, null, null, null, null, "12:03", null, null, null, null, null, null, null, "12:19", null, null, null, null, "12:25", null, "12:29", null, null, null, null, "12:35"]}, {"pattern": "502-out", "times": ["13:10", null, null, null, null, null, null, null, null, null, null, "13:23", null, null, null, null, "13:36", null, "13:41", null, "13:48", null, null, null, null, "13:59", null, "14:03", null, null, null, null, "14:14"]}, {"pattern": "501-out", "times": ["14:20", null, null, null, null, null, null, null, null, null, null, "14:33", null, null, null, null, null, null, null, "14:49", null, null, null, null, null, null, null, null, "14:59"]}, {"pattern": "501-out", "times": ["15:35", null, null, null, null, null, null, null, null, null, null, "15:48", null, null, null, null, null, null, null, "16:04", null, null, null, null, null, null, null, null, "16:14"]}, {"pattern": "501-out", "times": ["16:45", null, null, null, null, null, null, null, null, null, null, "16:58", null, null, null, null, null, null, null, "17:14", null, null, null, null, null, null, null, null, "17:24"]}, {"pattern": "500-out", "times": ["17:10", null, null, null, null, null, null, null, null, null, null, "17:23", null, "17:31"]}, {"pattern": "503-out", "times": ["18:25", null, null, null, null, null, null, null, null, null, null, "18:38", null, null, null, null, "18:51", null, "18:56", null, "19:03", null, null, null, null, null, null, null, null, "19:19"]}, {"pattern": "504-out", "times": ["19:00", null, null, null, null, null, null, null, null, null, null, "19:13", null, null, null, null, null, null, null, "19:29", null, null, null, null, "19:35", null, "19:39", null, null, null, null, "19:45"]}, {"pattern": "501-out", "times": ["20:20", null, null, null, null, null, null, null, null, null, null, "20:33", null, null, null, null, null, null, null, "20:49", null, null, null, null, null, null, null, null, "20:59"]}, {"pattern": "501-in-0650", "times": ["06:50", "07:00", null, null, null, null, null, null, null, null, "07:10", null, null, null, null, null, null, null, "07:27", null, null, null, null, null, null, null, null, null, null, "07:41"]}, {"pattern": "503-in", "times": ["07:45", null, null, null, null, null, null, null, null, "07:55", null, "08:05", null, "08:10", null, null, null, null, "08:23", null, null, null, null, null, null, null, null, null, null, "08:37"]}, {"pattern": "501-in", "times": ["08:15", null, null, null, null, null, null, null, null, "08:25", null, null, null, null, null, null, null, "08:42", null, null, null, null, null, null, null, null, null, null, "08:56"]}, {"pattern": "500-in", "times": ["08:30", null, "08:39", null, null, null, null, null, null, null, null, null, null, "08:53"]}, {"pattern": "501-in", "times": ["09:25", null, null, null, null, null, null, null, null, "09:35", null, null, null, null, null, null, null, "09:52", null, null, null, null, null, null, null, null, null, null, "10:06"]}, {"pattern": "502-in", "times": ["11:20", null, null, null, null, "11:26", null, "11:30", null, null, null, null, "11:40", null, "11:47", null, "11:52", null, null, null, null, "12:05", null, null, null, null, null, null, null, null, null, null, "12:19"]}, {"pattern": "501-in", "times": ["11:50", null, null, null, null, null, null, null, null, "12:00", null, null, null, null, null, null, null, "12:17", null, null, null, null, null, null, null, null, null, null, "12:31"]}, {"pattern": "504-in", "times": ["13:00", null, null, null, null, "13:06", null, "13:10", null, null, null, null, "13:16", null, null, null, null, null, null, null, "13:33", null, null, null, null, null, null, null, null, null, null, "13:47"]}, {"pattern": "502-in", "times": ["14:30", null, null, null, null, "14:36", null, "14:40", null, null, null, null, "14:46", null, "14:53", null, "14:58", null, null, null, null, "15:11", null, null, null, null, null, null, null, null, null, null, "15:25"]}, {"pattern": "501-in", "times": ["15:30", null, null, null, null, null, null, null, null, "15:40", null, null, null, null, null, null, null, "15:57", null, null, null, null, null, null, null, null, null, null, "16:11"]}, {"pattern": "501-in", "times": ["16:40", null, null, null, null, null, null, null, null, "16:50", null, null, null, null, null, null, null, "17:07", null, null, null, null, null, null, null, null, null, null, "17:21"]}, {"pattern": "500-in", "times": ["17:40", null, "17:49", null, null, null, null, null, null, null, null, null, null, "18:03"]}, {"pattern": "501-in", "times": ["18:00", null, null, null, null, null, null, null, null, "18:10", null, null, null, null, null, null, null, "18:27", null, null, null, null, null, null, null, null, null, null, "18:41"]}, {"pattern": "503-in", "times": ["19:25", null, null, null, null, null, null, null, null, "19:35", null, "19:42", null, "19:47", null, null, null, null, "20:00", null, null, null, null, null, null, null, null, null, null, "20:14"]}, {"pattern": "504-in-1950", "times": ["19:50", null, null, null, null, "20:00", null, null, null, null, null, null, null, "20:17", null, null, null, null, null, null, null, null, null, null, "20:31"]}, {"pattern": "701-loop-0640", "times": ["06:40", null, null, null, null, null, null, null, "06:52", null, null, "06:59", null, "07:03", null, null, null, null, "07:12", null, null, null, null, "07:16", null, "07:17", "07:18", null, null, "07:35", null, null, null, "07:55", null, "08:00", null, null, "08:07", null, null, null, null, null, null, "08:15", null, "08:22", null, null, "08:30", null, null, null, null, null, null, null, null, "08:42"]}, {"pattern": "040-loop-0730", "times": ["07:30", null, null, null, null, null, null, null, null, null, null, "07:43", null, null, null, null, null, null, null, null, "07:54", null, null, "07:58", null, "07:59", null, null, "08:07", null, null, null, "08:30", "08:36", null, "08:37", null, null, "08:43", null, null, null, null, null, null, "08:53", null, null, null, null, null, null, null, null, null, null, null, "09:07"]}, {"pattern": "040-loop-1330", "times": ["13:30", null, null, null, null, null, null, null, null, null, null, "13:43", null, null, null, null, null, null, null, null, "13:54", null, null, "13:58", null, "14:07", "14:27", null, null, null, "14:43", null, null, "14:51", null, "14:53", null, null, "14:59", null, null, null, null, null, null, "15:09", null, null, null, null, null, null, null, null, null, null, null, "15:23"]}, {"pattern": "701-loop-1810", "times": ["18:10", null, null, null, null, null, null, null, "18:22", null, null, "18:29", null, "18:33", null, null, null, null, "18:42", null, null, null, null, "18:46", null, "18:47", null, null, "19:00", null, null, null, "19:05", "19:08", null, "19:13", null, null, "19:20", null, null, null, null, null, null, "19:28", null, "19:35", null, null, "19:43", null, null, null, null, null, null, null, null, "19:55"]}, {"pattern": "802-out", "times": ["05:40", null, null, null, null, null, null, null, "05:57", null, null, "06:04", null, "06:08", null, null, "06:10"]}, {"pattern": "802-out", "times": ["07:00", null, null, null, null, null, null, null, "07:17", null, null, "07:24", null, "07:28", null, null, "07:30"]}, {"pattern": "803-out", "times": ["07:00", null, null, "07:05", null, "07:07", "07:15", null, null, null, null, null, null, "07:29", null, null, null, null, null, null, null, null, "07:38", null, "07:42", null, null, "07:44"]}, {"pattern": "803-out-0900", "times": ["09:00", null, null, "09:05", null, "09:07", "09:20", null, null, null, null, null, null, "09:34", null, null, null, null, null, null, null, null, "09:43", null, "09:47"]}, {"pattern": "804-out-1000", "times": ["10:00", null, null, "10:05", "10:06", null, null, null, null, null, null, null, "10:23", null, null, "10:30", null, "10:34", null, null, "10:36"]}, {"pattern": "806-out", "times": ["11:25", null, null, "11:30", null, null, null, null, null, null, null, null, null, null, null, "11:52"]}, {"pattern": "804-out", "times": ["11:35", null, null, "11:40", "11:41", null, null, null, null, null, null, null, "11:58", null, null, "12:05", null, "12:09"]}, {"pattern": "805-loop", "times": ["12:00", null, "12:02", "12:10", null, null, null, null, null, null, "12:24", null, null, "12:30"]}, {"pattern": "802-out", "times": ["12:35", null, null, null, null, null, null, null, "12:52", null, null, "12:59", null, "13:03", null, null, "13:05"]}, {"pattern": "804-out", "times": ["14:55", null, null, "15:00", "15:01", null, null, null, null, null, null, null, "15:18", null, null, "15:25", null, "15:29"]}, {"pattern": "804-out", "times": ["15:30", null, null, "15:35", "15:36", null, null, null, null, null, null, null, "15:53", null, null, "16:00", null, "16:04"]}, {"pattern": "804-out", "times": ["17:15", null, null, "17:20", "17:21", null, null, null, null, null, null, null, "17:38", null, null, "17:45", null, "17:49"]}, {"pattern": "805-loop-1725", "times": ["17:25", null, null, "17:30", null, "17:32", "17:40", null, null, null, null, null, null, "17:54", null, null, "18:00"]}, {"pattern": "802-in", "times": ["06:20", null, null, "06:23", null, "06:26", null, null, "06:32", null, null, null, null, null, null, null, "06:50"]}, {"pattern": "802-in", "times": ["07:40", null, null, "07:43", null, "07:46", null, null, "07:52", null, null, null, null, null, null, null, "08:10"]}, {"pattern": "802-in-1220", "times": ["12:20", null, "12:23", null, null, "12:29", null, null, null, null, null, null, null, "12:47"]}, {"pattern": "804-in-1050", "times": ["10:50", null, null, "10:53", null, "10:56", null, null, "11:02", null, null, null, null, null, null, null, "11:20"]}, {"pattern": "804-in-1320", "times": ["13:20", null, null, "13:23", null, "13:26", null, null, "13:32", null, null, null, null, null, null, null, "13:48", "13:51", null, null, "13:57"]}, {"pattern": "804-in", "times": ["15:40", null, "15:43", null, null, "15:49", null, null, null, null, null, null, null, "16:05", "16:08", null, null, "16:14"]}, {"pattern": "804-in", "times": ["16:20", null, "16:23", null, null, "16:29", null, null, null, null, null, null, null, "16:45", "16:48", null, null, "16:54"]}, {"pattern": "802-in-1220", "times": ["17:50", null, "17:53", null, null, "17:59", null, null, null, null, null, null, null, "18:17"]}, {"pattern": "194-out", "times": ["05:20", "05:25", "05:34", "05:38", "05:40"]}, {"pattern": "194-out", "times": ["07:00", "07:05", "07:14", "07:18", "07:20"]}, {"pattern": "801-out-0820", "times": ["08:20", null, null, "08:25", null, null, null, null, null, null, null, null, "08:34", null, "08:38"]}, {"pattern": "194-out", "times": ["08:30", "08:35", "08:44", "08:48", "08:50"]}, {"pattern": "801-out", "times": ["10:20", null, null, "10:25", null, null, null, null, null, null, null, null, "10:34", null, "10:38", null, null, "10:40"]}, {"pattern": "194-out", "times": ["10:30", "10:35", "10:44", "10:48", "10:50"]}, {"pattern": "194-out", "times": ["12:00", "12:05", "12:14", "12:18", "12:20"]}, {"pattern": "194-out", "times": ["13:30", "13:35", "13:44", "13:48", "13:50"]}, {"pattern": "194-out", "times": ["16:05", "16:10", "16:19", "16:23", "16:25"]}, {"pattern": "194-out", "times": ["17:30", "17:35", "17:44", "17:48", "17:50"]}, {"pattern": "194-in", "times": ["06:15", "06:18", "06:21", "06:34", "06:40"]}, {"pattern": "801-in", "times": ["07:50", null, null, "07:53", null, "07:56", null, null, null, null, null, null, null, null, "08:09", null, null, "08:15"]}, {"pattern": "194-in", "times": ["07:55", "07:58", "08:01", "08:14", "08:20"]}, {"pattern": "801-in-0850", "times": ["08:50", null, "08:53", null, null, null, null, null, null, null, null, "09:06", "09:09", "09:12", null, null, "09:18"]}, {"pattern": "194-in", "times": ["09:55", "09:58", "10:01", "10:14", "10:20"]}, {"pattern": "801-in-0955", "times": ["09:55", null, "09:58", null, null, null, null, null, null, null, null, "10:11", null, null, "10:17"]}, {"pattern": "801-in", "times": ["10:55", null, null, "10:58", null, "11:01", null, null, null, null, null, null, null, null, "11:14", null, null, "11:20"]}, {"pattern": "194-in", "times": ["11:25", "11:28", "11:31", "11:44", "11:50"]}, {"pattern": "194-in", "times": ["12:55", "12:58", "13:01", "13:14", "13:20"]}, {"pattern": "194-in", "times": ["15:25", "15:28", "15:31", "15:44", "15:50"]}, {"pattern": "194-in", "times": ["16:55", "16:58", "17:01", "17:14", "17:20"]}, {"pattern": "194-in", "times": ["18:20", "18:23", "18:26", "18:39", "18:45"]}]}, "stops": [{"id": "가인", "name": "가인", "lat": 34.881875, "lng": 128.048017, "located": true, "lines": ["창선선"], "aliases": ["가인"]}, {"id": "각산사거리", "name": "각산사거리", "lat": 34.93055, "lng": 128.06315, "located": true, "lines": ["창선선"], "aliases": ["각산사거리"]}, {"id": "고두", "name": "고두", "lat": 34.887461, "lng": 128.038279, "located": true, "lines": ["창선선"], "aliases": ["고두"]}, {"id": "고모", "name": "고모", "lat": 34.811201, "lng": 127.940444, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["고모"]}, {"id": "고모마을", "name": "고모마을", "lat": 34.815717, "lng": 127.938201, "located": true, "lines": ["창선선"], "aliases": ["고모마을"]}, {"id": "고순", "name": "고순", "lat": 34.892575, "lng": 127.988796, "located": true, "lines": ["창선선"], "aliases": ["고순"]}, {"id": "고암·북섬", "name": "고암·북섬", "lat": 34.818531, "lng": 127.984261, "located": true, "lines": ["창선선"], "aliases": ["고암·북섬"]}, {"id": "곤유", "name": "곤유", "lat": 34.885981, "lng": 128.012085, "located": true, "lines": ["창선선"], "aliases": ["곤유"]}, {"id": "광두", "name": "광두", "lat": 34.824216, "lng": 127.939042, "located": true, "lines": ["창선선"], "aliases": ["광두"]}, {"id": "광천앞", "name": "광천앞", "lat": 34.868555, "lng": 127.96629, "located": true, "lines": ["창선선"], "aliases": ["광천앞"]}, {"id": "금석", "name": "금석", "lat": 34.817079, "lng": 127.925758, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["금석"]}, {"id": "금양", "name": "금양", "lat": 34.726886, "lng": 127.98425, "located": true, "lines": ["상주·미조선"], "aliases": ["금양"]}, {"id": "금평", "name": "금평", "lat": 34.771332, "lng": 127.954612, "located": true, "lines": ["상주·미조선"], "aliases": ["금평"]}, {"id": "금포", "name": "금포", "lat": 34.721564, "lng": 128.0047, "located": true, "lines": ["상주·미조선"], "aliases": ["금포"]}, {"id": "난양마을", "name": "난양마을", "lat": 34.8058, "lng": 127.968288, "located": true, "lines": ["창선선"], "aliases": ["난양마을"]}, {"id": "난음", "name": "난음", "lat": 34.803093, "lng": 127.96547, "located": true, "lines": ["창선선"], "aliases": ["난음"]}, {"id": "남해공용터미널", "name": "남해공용터미널", "lat": 34.841521, "lng": 127.898398, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["남해공용터미널"]}, {"id": "남해전통시장", "name": "남해전통시장", "lat": 34.840728, "lng": 127.893945, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["남해전통시장"]}, {"id": "냉천", "name": "냉천", "lat": 34.907223, "lng": 128.026152, "located": true, "lines": ["창선선"], "aliases": ["냉천"]}, {"id": "다정", "name": "다정", "lat": 34.818384, "lng": 127.921646, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["다정"]}, {"id": "다천", "name": "다천", "lat": 34.81542, "lng": 127.932485, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["다천"]}, {"id": "단항", "name": "단항", "lat": 34.914738, "lng": 128.012403, "located": true, "lines": ["창선선"], "aliases": ["단항"]}, {"id": "단항마을", "name": "단항마을", "lat": 34.915111, "lng": 128.029716, "located": true, "lines": ["창선선"], "aliases": ["단항마을"]}, {"id": "답하", "name": "답하", "lat": 34.707016, "lng": 128.038317, "located": true, "lines": ["상주·미조선"], "aliases": ["답하"]}, {"id": "당저1리", "name": "당저1리", "lat": 34.848136, "lng": 128.015321, "located": true, "lines": ["창선선"], "aliases": ["당저1리"]}, {"id": "당저2리", "name": "당저2리", "lat": 34.843592, "lng": 128.01371, "located": true, "lines": ["창선선"], "aliases": ["당저2리"]}, {"id": "당항", "name": "당항", "lat": 34.897092, "lng": 128.016469, "located": true, "lines": ["창선선"], "aliases": ["당항"]}, {"id": "대곡", "name": "대곡", "lat": 34.852844, "lng": 128.0532, "located": true, "lines": ["창선선"], "aliases": ["대곡"]}, {"id": "대량마을", "name": "대량마을", "lat": 34.717358, "lng": 127.959867, "located": true, "lines": ["상주·미조선"], "aliases": ["대량마을"]}, {"id": "대방사거리", "name": "대방사거리", "lat": 34.93171, "lng": 128.05685, "located": true, "lines": ["창선선"], "aliases": ["대방사거리"]}, {"id": "대방초교", "name": "대방초교", "lat": 34.930045, "lng": 128.06595, "located": true, "lines": ["창선선"], "aliases": ["대방초교"]}, {"id": "대벽", "name": "대벽", "lat": 34.912977, "lng": 128.006001, "located": true, "lines": ["창선선"], "aliases": ["대벽"]}, {"id": "대산골", "name": "대산골", "lat": 34.850095, "lng": 128.022176, "located": true, "lines": ["창선선"], "aliases": ["대산골"]}, {"id": "대입현", "name": "대입현", "lat": 34.824069, "lng": 127.914499, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["대입현"]}, {"id": "동대", "name": "동대", "lat": 34.86739, "lng": 128.008446, "located": true, "lines": ["창선선"], "aliases": ["동대"]}, {"id": "두모", "name": "두모", "lat": 34.735116, "lng": 127.956113, "located": true, "lines": ["상주·미조선"], "aliases": ["두모"]}, {"id": "미조·사항", "name": "미조·사항", "lat": null, "lng": null, "located": false, "lines": ["상주·미조선"], "aliases": ["미조·사항"]}, {"id": "벽련", "name": "벽련", "lat": 34.742673, "lng": 127.949563, "located": true, "lines": ["상주·미조선"], "aliases": ["벽련"]}, {"id": "보천", "name": "보천", "lat": 34.876284, "lng": 127.972086, "located": true, "lines": ["창선선"], "aliases": ["보천"]}, {"id": "복곡1주차장", "name": "복곡1주차장", "lat": null, "lng": null, "located": false, "lines": ["상주·미조선"], "aliases": ["복곡1주차장"]}, {"id": "본촌", "name": "본촌", "lat": 34.715165, "lng": 128.04341, "located": true, "lines": ["상주·미조선"], "aliases": ["본촌"]}, {"id": "부두주차장", "name": "부두주차장", "lat": 34.927797, "lng": 128.068267, "located": true, "lines": ["창선선"], "aliases": ["부두주차장"]}, {"id": "부윤1리", "name": "부윤1리", "lat": 34.856337, "lng": 128.020069, "located": true, "lines": ["창선선"], "aliases": ["부윤1리"]}, {"id": "부윤2리", "name": "부윤2리", "lat": 34.843792, "lng": 128.034601, "located": true, "lines": ["창선선"], "aliases": ["부윤2리"]}, {"id": "사거리", "name": "사거리", "lat": 34.838519, "lng": 127.894048, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["사거리"]}, {"id": "사포·버든", "name": "사포·버든", "lat": 34.852878, "lng": 127.967189, "located": true, "lines": ["창선선"], "aliases": ["사포·버든"]}, {"id": "사포마을앞", "name": "사포마을앞", "lat": 34.857711, "lng": 127.965315, "located": true, "lines": ["창선선"], "aliases": ["사포마을앞"]}, {"id": "삼동면사무소", "name": "삼동면사무소", "lat": 34.831465, "lng": 128.001029, "located": true, "lines": ["창선선"], "aliases": ["삼동면사무소"]}, {"id": "삼정계", "name": "삼정계", "lat": 34.721194, "lng": 128.0348, "located": true, "lines": ["상주·미조선"], "aliases": ["삼정계"]}, {"id": "상신마을", "name": "상신마을", "lat": 34.863767, "lng": 128.009017, "located": true, "lines": ["창선선"], "aliases": ["상신마을"]}, {"id": "상신마을앞", "name": "상신마을앞", "lat": 34.860532, "lng": 128.010665, "located": true, "lines": ["창선선"], "aliases": ["상신마을앞"]}, {"id": "상주", "name": "상주", "lat": 34.723713, "lng": 127.986297, "located": true, "lines": ["상주·미조선"], "aliases": ["상주"]}, {"id": "상주해수욕장", "name": "상주해수욕장", "lat": 34.722908, "lng": 127.989234, "located": true, "lines": ["상주·미조선"], "aliases": ["상주해수욕장"]}, {"id": "상죽", "name": "상죽", "lat": 34.85791, "lng": 128.012755, "located": true, "lines": ["창선선"], "aliases": ["상죽"]}, {"id": "서대마을앞", "name": "서대마을앞", "lat": 34.878695, "lng": 127.982078, "located": true, "lines": ["창선선"], "aliases": ["서대마을앞"]}, {"id": "설리(쏠비치)", "name": "설리(쏠비치)", "lat": 34.705545, "lng": 128.023214, "located": true, "lines": ["상주·미조선"], "aliases": ["설리(쏠비치)"]}, {"id": "설리스카이워크", "name": "설리스카이워크", "lat": 34.708957, "lng": 128.022989, "located": true, "lines": ["상주·미조선"], "aliases": ["설리스카이워크"]}, {"id": "설리정류장", "name": "설리정류장", "lat": 34.705769, "lng": 128.025634, "located": true, "lines": ["상주·미조선"], "aliases": ["설리정류장"]}, {"id": "섬호", "name": "섬호", "lat": 34.830891, "lng": 127.923809, "located": true, "lines": ["창선선"], "aliases": ["섬호"]}, {"id": "성현", "name": "성현", "lat": 34.792405, "lng": 127.959188, "located": true, "lines": ["상주·미조선"], "aliases": ["성현"]}, {"id": "소량", "name": "소량", "lat": 34.723983, "lng": 127.959178, "located": true, "lines": ["상주·미조선"], "aliases": ["소량"]}, {"id": "소벽마을", "name": "소벽마을", "lat": 34.905638, "lng": 127.99914, "located": true, "lines": ["창선선"], "aliases": ["소벽마을"]}, {"id": "소설리", "name": "소설리", "lat": 34.709011, "lng": 128.032692, "located": true, "lines": ["상주·미조선"], "aliases": ["소설리"]}, {"id": "소입현", "name": "소입현", "lat": 34.831456, "lng": 127.903911, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["소입현"]}, {"id": "송남", "name": "송남", "lat": 34.720599, "lng": 128.027102, "located": true, "lines": ["상주·미조선"], "aliases": ["송남"]}, {"id": "송정(미조)", "name": "송정(미조)", "lat": 34.725997, "lng": 128.023647, "located": true, "lines": ["상주·미조선"], "aliases": ["송정(미조)"]}, {"id": "송정(창선)", "name": "송정(창선)", "lat": 34.871339, "lng": 128.049809, "located": true, "lines": ["창선선"], "aliases": ["송정(창선)"]}, {"id": "송정해수욕장", "name": "송정해수욕장", "lat": 34.723941, "lng": 128.020236, "located": true, "lines": ["상주·미조선"], "aliases": ["송정해수욕장"]}, {"id": "수곡", "name": "수곡", "lat": 34.814123, "lng": 127.984442, "located": true, "lines": ["창선선"], "aliases": ["수곡"]}, {"id": "수산", "name": "수산", "lat": 34.855187, "lng": 128.013018, "located": true, "lines": ["창선선"], "aliases": ["수산", "수산리앞"]}, {"id": "수장포", "name": "수장포", "lat": 34.822096, "lng": 127.986813, "located": true, "lines": ["창선선"], "aliases": ["수장포"]}, {"id": "시문", "name": "시문", "lat": 34.809674, "lng": 127.981595, "located": true, "lines": ["창선선"], "aliases": ["시문"]}, {"id": "식포", "name": "식포", "lat": 34.878581, "lng": 128.027658, "located": true, "lines": ["창선선"], "aliases": ["식포"]}, {"id": "신보탄", "name": "신보탄", "lat": 34.731446, "lng": 127.981422, "located": true, "lines": ["상주·미조선"], "aliases": ["신보탄"]}, {"id": "신촌", "name": "신촌", "lat": 34.877377, "lng": 128.010164, "located": true, "lines": ["창선선"], "aliases": ["신촌"]}, {"id": "신흥", "name": "신흥", "lat": 34.846483, "lng": 127.974167, "located": true, "lines": ["창선선"], "aliases": ["신흥"]}, {"id": "언포", "name": "언포", "lat": 34.889384, "lng": 128.035598, "located": true, "lines": ["창선선"], "aliases": ["언포"]}, {"id": "연곡", "name": "연곡", "lat": 34.86759, "lng": 128.036435, "located": true, "lines": ["창선선"], "aliases": ["연곡"]}, {"id": "연곡마을앞", "name": "연곡마을앞", "lat": 34.868515, "lng": 128.039969, "located": true, "lines": ["창선선"], "aliases": ["연곡마을앞"]}, {"id": "영지마을", "name": "영지마을", "lat": 34.810035, "lng": 127.970594, "located": true, "lines": ["창선선"], "aliases": ["영지마을"]}, {"id": "오용", "name": "오용", "lat": 34.861412, "lng": 128.030099, "located": true, "lines": ["창선선"], "aliases": ["오용"]}, {"id": "옥천", "name": "옥천", "lat": 34.850409, "lng": 128.004975, "located": true, "lines": ["창선선"], "aliases": ["옥천"]}, {"id": "원천", "name": "원천", "lat": 34.768059, "lng": 127.951489, "located": true, "lines": ["상주·미조선"], "aliases": ["원천"]}, {"id": "유림오거리", "name": "유림오거리", "lat": 34.842127, "lng": 127.894248, "located": true, "lines": ["창선선"], "aliases": ["유림오거리"]}, {"id": "유배문학관", "name": "유배문학관", "lat": 34.83291, "lng": 127.900891, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["유배문학관"]}, {"id": "율도", "name": "율도", "lat": 34.897752, "lng": 127.991756, "located": true, "lines": ["창선선"], "aliases": ["율도"]}, {"id": "이동", "name": "이동", "lat": 34.801601, "lng": 127.953022, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["이동"]}, {"id": "장전마을", "name": "장전마을", "lat": 34.800434, "lng": 127.960712, "located": true, "lines": ["창선선"], "aliases": ["장전마을"]}, {"id": "장포", "name": "장포", "lat": 34.843835, "lng": 128.061737, "located": true, "lines": ["창선선"], "aliases": ["장포"]}, {"id": "적량", "name": "적량", "lat": 34.859505, "lng": 128.05753, "located": true, "lines": ["창선선"], "aliases": ["적량"]}, {"id": "지족", "name": "지족", "lat": 34.836504, "lng": 128.000475, "located": true, "lines": ["창선선"], "aliases": ["지족"]}, {"id": "천포", "name": "천포", "lat": 34.879866, "lng": 128.056181, "located": true, "lines": ["창선선"], "aliases": ["천포"]}, {"id": "천하", "name": "천하", "lat": 34.72579, "lng": 128.012567, "located": true, "lines": ["상주·미조선"], "aliases": ["천하"]}, {"id": "초양(남해)", "name": "초양(남해)", "lat": 34.828738, "lng": 127.930078, "located": true, "lines": ["창선선"], "aliases": ["초양(남해)"]}, {"id": "초양(사천)", "name": "초양(사천)", "lat": 34.92538, "lng": 128.04425, "located": true, "lines": ["창선선"], "aliases": ["초양(사천)"]}, {"id": "초전", "name": "초전", "lat": 34.728425, "lng": 128.031406, "located": true, "lines": ["상주·미조선"], "aliases": ["초전"]}, {"id": "토촌", "name": "토촌", "lat": 34.830826, "lng": 127.915869, "located": true, "lines": ["창선선"], "aliases": ["토촌"]}, {"id": "팔랑", "name": "팔랑", "lat": 34.707468, "lng": 128.041677, "located": true, "lines": ["상주·미조선"], "aliases": ["팔랑"]}, {"id": "효자문삼거리", "name": "효자문삼거리", "lat": 34.834989, "lng": 127.8948, "located": true, "lines": ["상주·미조선", "창선선"], "aliases": ["효자문삼거리"]}]};</script>
+<script>(function () {
+  'use strict';
+
+  window.NamhaeBus = window.NamhaeBus || {};
+
+  // "HH:MM" -> minutes since midnight. "07:05" -> 425
+  function toMin(hhmm) {
+    var parts = String(hhmm).split(':');
+    return Number(parts[0]) * 60 + Number(parts[1]);
+  }
+
+  function pad2(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  // minutes since midnight -> "HH:MM". 425 -> "07:05"
+  function fmt(min) {
+    var h = Math.floor(min / 60);
+    var m = min % 60;
+    return pad2(h) + ':' + pad2(m);
+  }
+
+  // Printed aliases resolve to the original, canonical stop objects.
+  function indexStopsByName(stops) {
+    var index = Object.create(null);
+    for (var i = 0; i < stops.length; i++) {
+      var stop = stops[i];
+      for (var j = 0; j < stop.aliases.length; j++) {
+        var alias = stop.aliases[j];
+        if (Object.prototype.hasOwnProperty.call(index, alias) && index[alias] !== stop) {
+          throw new Error('Duplicate stop alias: ' + alias);
+        }
+        index[alias] = stop;
+      }
+    }
+    return index;
+  }
+
+  function distanceKm(a, b) {
+    var radians = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * radians;
+    var dLng = (b.lng - a.lng) * radians;
+    var sinLat = Math.sin(dLat / 2);
+    var sinLng = Math.sin(dLng / 2);
+    var hav = sinLat * sinLat + Math.cos(a.lat * radians) * Math.cos(b.lat * radians) * sinLng * sinLng;
+    // Clamp floating point drift at the haversine domain boundaries.
+    hav = Math.max(0, Math.min(1, hav));
+    return 6371 * 2 * Math.atan2(Math.sqrt(hav), Math.sqrt(1 - hav));
+  }
+
+  function expandTrip(trip, pattern, stopsByName) {
+    var stops = [];
+    var visits = [];
+    var i;
+    for (i = 0; i < pattern.stops.length; i++) {
+      var name = pattern.stops[i];
+      if (!Object.prototype.hasOwnProperty.call(stopsByName, name)) {
+        throw new Error('Unknown stop: ' + name);
+      }
+      var stop = stopsByName[name];
+      var estimated = trip.times[i] === null;
+      stops.push(stop);
+      visits.push({
+        stop: stop.id,
+        min: estimated ? null : toMin(trip.times[i]),
+        estimated: estimated
+      });
+    }
+
+    // Every untimed run has printed visits on both sides.
+    var start = 0;
+    for (var end = 1; end < visits.length; end++) {
+      if (visits[end].estimated) continue;
+      if (end > start + 1) {
+        var useDistance = true;
+        for (i = start; i <= end; i++) {
+          if (!stops[i].located) useDistance = false;
+        }
+
+        var distances = [0];
+        var total = 0;
+        if (useDistance) {
+          for (i = start + 1; i <= end; i++) {
+            total += distanceKm(stops[i - 1], stops[i]);
+            distances.push(total);
+          }
+        }
+        useDistance = useDistance && total > 0;
+
+        var ta = visits[start].min;
+        var tb = visits[end].min;
+        for (i = start + 1; i < end; i++) {
+          var fraction = useDistance ? distances[i - start] / total : (i - start) / (end - start);
+          visits[i].min = Math.round(ta + (tb - ta) * fraction);
+        }
+      }
+      start = end;
+    }
+    return visits;
+  }
+
+  function displayDep(visit) {
+    var min = visit.estimated ? visit.min - 2 : visit.min;
+    return { text: (visit.estimated ? '약 ' : '') + fmt(min), min: min };
+  }
+
+  function buildIndex(timetables, stops) {
+    var stopsByName = indexStopsByName(stops);
+    var stopsById = Object.create(null);
+    for (var i = 0; i < stops.length; i++) {
+      stopsById[stops[i].id] = stops[i];
+    }
+    var trips = timetables.trips.map(function (trip, tripIndex) {
+      var pattern = timetables.patterns[trip.pattern];
+      return {
+        tripIndex: tripIndex,
+        pattern: trip.pattern,
+        route: pattern.route,
+        line: pattern.line,
+        visits: expandTrip(trip, pattern, stopsByName)
+      };
+    });
+    return { stopsByName: stopsByName, stopsById: stopsById, trips: trips };
+  }
+
+  function resolveStopId(index, name) {
+    var stop = index.stopsById[name] || index.stopsByName[name];
+    return stop ? stop.id : null;
+  }
+
+  function compareJourneys(a, b) {
+    return a.arr.min - b.arr.min || displayDep(b.dep).min - displayDep(a.dep).min ||
+      (a.dep.estimated - b.dep.estimated) || a.legs.length - b.legs.length;
+  }
+
+  function makeLeg(trip, from, to) {
+    return { route: trip.route, pattern: trip.pattern, from: from, to: to };
+  }
+
+  function makeJourney(legs) {
+    return { legs: legs, dep: legs[0].from, arr: legs[legs.length - 1].to };
+  }
+
+  function findJourneys(index, from, to, afterMin, opts) {
+    from = resolveStopId(index, from);
+    to = resolveStopId(index, to);
+    if (from === null || to === null || from === to) return [];
+    opts = opts || {};
+    var transferMin = opts.transferMin === undefined ? 5 : opts.transferMin;
+    var limit = opts.limit === undefined ? 8 : opts.limit;
+    var maxTransfers = opts.maxTransfers === undefined ? 1 : opts.maxTransfers;
+    var perBoarding = opts.dedupe === 'boarding';
+    var journeys = [];
+
+    index.trips.forEach(function (tripA) {
+      // Default: one best journey per trip. Boarding mode keeps one per visit.
+      var best = null;
+      function consider(legs) {
+        var journey = makeJourney(legs);
+        if (best === null || compareJourneys(journey, best) < 0) best = journey;
+      }
+
+      var visitsA = tripA.visits;
+      for (var i = 0; i < visitsA.length; i++) {
+        var departure = visitsA[i];
+        if (departure.stop !== from || displayDep(departure).min < afterMin) continue;
+        for (var k = i + 1; k < visitsA.length; k++) {
+          var arrival = visitsA[k];
+          if (arrival.stop === to) {
+            consider([makeLeg(tripA, departure, arrival)]);
+          }
+          if (maxTransfers === 0 || arrival.estimated || arrival.stop === from || arrival.stop === to) continue;
+
+          for (var b = 0; b < index.trips.length; b++) {
+            var tripB = index.trips[b];
+            if (tripB.tripIndex === tripA.tripIndex) continue;
+            var visitsB = tripB.visits;
+            for (var m = 0; m < visitsB.length; m++) {
+              var transferDeparture = visitsB[m];
+              if (transferDeparture.stop !== arrival.stop || transferDeparture.estimated ||
+                  transferDeparture.min < arrival.min + transferMin) continue;
+              for (var n = m + 1; n < visitsB.length; n++) {
+                if (visitsB[n].stop !== to) continue;
+                consider([
+                  makeLeg(tripA, departure, arrival),
+                  makeLeg(tripB, transferDeparture, visitsB[n])
+                ]);
+              }
+            }
+          }
+        }
+        if (perBoarding && best !== null) {
+          journeys.push(best);
+          best = null;
+        }
+      }
+      if (best !== null) journeys.push(best);
+    });
+    journeys.sort(compareJourneys);
+    return journeys.slice(0, limit);
+  }
+
+  function compareDepartures(a, b, latest) {
+    var departureDiff = displayDep(a.dep).min - displayDep(b.dep).min;
+    return (latest ? -departureDiff : departureDiff) || a.arr.min - b.arr.min;
+  }
+
+  function lastJourneys(index, from, to) {
+    var journeys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity, dedupe: 'boarding' });
+    var directJourneys = findJourneys(index, from, to, 0, {
+      transferMin: 5, limit: Infinity, maxTransfers: 0, dedupe: 'boarding'
+    });
+    var result = { overall: null, direct: null };
+    journeys.forEach(function (journey) {
+      if (result.overall === null || compareDepartures(journey, result.overall, true) < 0) result.overall = journey;
+    });
+    directJourneys.forEach(function (journey) {
+      if (result.direct === null || compareDepartures(journey, result.direct, true) < 0) result.direct = journey;
+    });
+    return result;
+  }
+
+  function firstJourney(index, from, to) {
+    return findJourneys(index, from, to, 0, { transferMin: 5, limit: 1 })[0] || null;
+  }
+
+  window.NamhaeBus.engine = {
+    toMin: toMin,
+    fmt: fmt,
+    indexStopsByName: indexStopsByName,
+    distanceKm: distanceKm,
+    expandTrip: expandTrip,
+    displayDep: displayDep,
+    buildIndex: buildIndex,
+    findJourneys: findJourneys,
+    lastJourneys: lastJourneys,
+    firstJourney: firstJourney
+  };
+})();
+</script>
+<script>(function () {
+  'use strict';
+
+  var engine = window.NamhaeBus.engine;
+  var data = window.NAMHAE_DATA;
+  var index = engine.buildIndex(data.timetables, data.stops);
+  var inViewer = !!(window.claude && typeof window.claude.use === 'function');
+  var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  var fromInput = document.getElementById('from-stop');
+  var toInput = document.getElementById('to-stop');
+  var timeInput = document.getElementById('departure-time');
+  var timeEdited = false;
+  var journeyList = document.getElementById('journey-list');
+  var status = document.getElementById('result-status');
+  var summary = document.getElementById('results-summary');
+  var count = document.getElementById('result-count');
+  var tomorrow = document.getElementById('tomorrow-first');
+  var lastBuses = document.getElementById('last-buses');
+  var locateButton = document.getElementById('locate-me');
+  locateButton.hidden = true;
+  var markers = new Map();
+  var tapTargets = new Map();
+  var places = [
+    { label: '남해읍', id: '남해공용터미널' },
+    { label: '이동', id: '이동' },
+    { label: '상주', id: '상주' },
+    { label: '미조', id: '본촌' },
+    { label: '지족', id: '지족' },
+    { label: '창선', id: '수산' },
+    { label: '삼천포', id: '부두주차장' }
+  ];
+  var hubs = new Set(places.map(function (place) { return place.id; }));
+  var routesByStop = new Map();
+  var placeLabels = null;
+  var visitTrips = new WeakMap();
+  var pairCache = new Map();
+  var map = null;
+  var bounds = null;
+  var fitPending = false;
+  var recoveringMap = false;
+  var tileLayer = null;
+  var locatedStops = data.stops.filter(function (stop) { return stop.located; });
+
+  Object.keys(data.timetables.patterns).forEach(function (id) {
+    var pattern = data.timetables.patterns[id];
+    var patternStops = new Set(pattern.stops.map(function (name) {
+      return index.stopsByName[name].id;
+    }));
+    patternStops.forEach(function (id) {
+      if (!routesByStop.has(id)) routesByStop.set(id, new Set());
+      var routes = routesByStop.get(id);
+      routes.add(pattern.route);
+      if (routes.size >= 3) hubs.add(id);
+    });
+  });
+
+  index.trips.forEach(function (trip) {
+    trip.visits.forEach(function (visit) { visitTrips.set(visit, trip); });
+  });
+
+  function element(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function notice(id, text) {
+    var node = document.getElementById(id);
+    node.textContent = text;
+    node.hidden = !text;
+  }
+
+  function stopLabel(stop) {
+    return stop.name + (stop.located ? '' : ' (위치 미확인)');
+  }
+
+  function resolveInput(input) {
+    var name = input.value.trim().replace(/ \(위치 미확인\)$/, '');
+    return index.stopsByName[name] || index.stopsById[name] || null;
+  }
+
+  function nowInSeoul() {
+    var parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(new Date());
+    return parts.find(function (part) { return part.type === 'hour'; }).value + ':' +
+      parts.find(function (part) { return part.type === 'minute'; }).value;
+  }
+
+  function finalTripKey(journey) {
+    var finalLeg = journey.legs[journey.legs.length - 1];
+    return visitTrips.get(finalLeg.to).tripIndex + ':' + journey.arr.min;
+  }
+
+  function uniqueJourneys(journeys) {
+    var best = new Map();
+    journeys.forEach(function (journey) {
+      var key = finalTripKey(journey);
+      var previous = best.get(key);
+      if (!previous || engine.displayDep(journey.dep).min > engine.displayDep(previous.dep).min ||
+          (engine.displayDep(journey.dep).min === engine.displayDep(previous.dep).min &&
+           journey.legs.length < previous.legs.length)) best.set(key, journey);
+    });
+    var candidates = Array.from(best.values());
+    return candidates.filter(function (journey) {
+      var departure = engine.displayDep(journey.dep).min;
+      return !candidates.some(function (other) {
+        var otherDeparture = engine.displayDep(other.dep).min;
+        return otherDeparture >= departure && other.arr.min <= journey.arr.min &&
+          other.legs.length <= journey.legs.length &&
+          (otherDeparture > departure || other.arr.min < journey.arr.min ||
+           other.legs.length < journey.legs.length);
+      });
+    }).sort(function (a, b) {
+      return a.arr.min - b.arr.min || engine.displayDep(b.dep).min - engine.displayDep(a.dep).min ||
+        (a.dep.estimated - b.dep.estimated) || a.legs.length - b.legs.length;
+    }).slice(0, 8);
+  }
+
+  function journeySignature(journey) {
+    if (!journey) return '';
+    return journey.legs.map(function (leg) {
+      return [visitTrips.get(leg.to).tripIndex, leg.from.stop, leg.from.min, leg.to.stop, leg.to.min].join(':');
+    }).join('|');
+  }
+
+  function notesFor(journey) {
+    return data.timetables.meta.notes.filter(function (note) {
+      var noteStop = index.stopsByName[note.stop] || index.stopsById[note.stop];
+      var stopId = noteStop ? noteStop.id : null;
+      if (note.pattern !== null) {
+        return journey.legs.some(function (leg) {
+          if (leg.pattern !== note.pattern) return false;
+          if (note.stop === null) return true;
+          var visits = visitTrips.get(leg.to).visits;
+          return visits.slice(visits.indexOf(leg.from), visits.indexOf(leg.to) + 1).some(function (visit) {
+            return visit.stop === stopId;
+          });
+        });
+      }
+      return stopId && (stopId === journey.dep.stop || stopId === journey.arr.stop);
+    });
+  }
+
+  function renderJourney(journey, tag) {
+    var row = element(tag || 'div', 'journey');
+    var times = element('p', 'journey-times time');
+    times.appendChild(element('span', journey.dep.estimated ? 'estimated' : '', engine.displayDep(journey.dep).text));
+    times.appendChild(document.createTextNode(' → '));
+    times.appendChild(element('span', journey.arr.estimated ? 'estimated' : '',
+      (journey.arr.estimated ? '약 ' : '') + engine.fmt(journey.arr.min)));
+    row.appendChild(times);
+    var routeText = journey.legs[0].route + '번';
+    if (journey.legs.length === 2) {
+      var first = journey.legs[0];
+      var second = journey.legs[1];
+      routeText += ' → ' + index.stopsById[first.to.stop].name + ' 환승(' +
+        (second.from.min - first.to.min) + '분 대기) → ' + second.route + '번';
+    } else {
+      routeText += ' 직행';
+    }
+    row.appendChild(element('p', 'journey-route', routeText));
+    var duration = Math.round(journey.arr.min - engine.displayDep(journey.dep).min);
+    row.appendChild(element('p', 'journey-duration', duration === 0 ? '소요 1분 미만' : '소요 ' + duration + '분'));
+    var notes = notesFor(journey);
+    if (notes.length) {
+      var list = element('ul', 'journey-notes');
+      notes.forEach(function (note) { list.appendChild(element('li', '', note.text)); });
+      row.appendChild(list);
+    }
+    return row;
+  }
+
+  function pairInfo(from, to) {
+    var key = JSON.stringify([from, to]);
+    if (!pairCache.has(key)) {
+      pairCache.set(key, {
+        first: engine.firstJourney(index, from, to),
+        last: engine.lastJourneys(index, from, to)
+      });
+    }
+    return pairCache.get(key);
+  }
+
+  function addLastJourney(container, journey) {
+    container.appendChild(renderJourney(journey));
+    if (journey.dep.estimated) {
+      container.appendChild(element('p', 'early-warning', '정류장에 일찍 나가세요'));
+    }
+  }
+
+  function renderLast(containerId, title, from, to) {
+    var container = document.getElementById(containerId);
+    container.replaceChildren(element('h2', '', title));
+    container.appendChild(element('p', 'muted', from.name + ' → ' + to.name));
+    var last = pairInfo(from.id, to.id).last;
+    if (!last.overall) {
+      container.appendChild(element('p', '', '갈아타기 한 번으로 갈 수 있는 버스가 없어요'));
+      return;
+    }
+    addLastJourney(container, last.overall);
+    if (last.direct && journeySignature(last.direct) !== journeySignature(last.overall)) {
+      container.appendChild(element('p', 'direct-label', '직행 막차'));
+      addLastJourney(container, last.direct);
+    }
+  }
+
+  function updateMarkers(from, to) {
+    if (!hasValidMapView()) return;
+    var zoom = map.getZoom();
+    var radius = zoom < 12 ? 4 : (zoom < 13 ? 6 : 8);
+    var styles = getComputedStyle(document.documentElement);
+    var fg = styles.getPropertyValue('--fg').trim();
+    var surface = styles.getPropertyValue('--surface').trim();
+    var muted = styles.getPropertyValue('--muted').trim();
+    var accent = styles.getPropertyValue('--accent').trim();
+    markers.forEach(function (marker, id) {
+      var departure = from && from.id === id;
+      var destination = to && to.id === id;
+      var target = tapTargets.get(id);
+      var visible = zoom >= 12 || hubs.has(id) || departure || destination;
+      if (!visible) {
+        if (map.hasLayer(marker)) map.removeLayer(marker);
+        if (map.hasLayer(target)) map.removeLayer(target);
+        return;
+      }
+      if (!map.hasLayer(target)) target.addTo(map);
+      if (!map.hasLayer(marker)) marker.addTo(map);
+      marker.setStyle({
+        color: destination ? accent : (departure ? surface : muted),
+        fillColor: departure ? fg : surface, fillOpacity: 1,
+        weight: destination ? 4 : (departure ? 3 : 1.5),
+        radius: departure || destination ? radius + 2 : radius
+      });
+      marker.unbindTooltip();
+      if (departure || destination) {
+        var label = (departure && destination ? '출발·도착' : (departure ? '출발' : '도착')) + ' · ' + index.stopsById[id].name;
+        marker.bindTooltip(element('span', '', label), { permanent: true, direction: 'top', offset: [0, -10], opacity: 1 });
+        marker.bringToFront();
+      }
+    });
+  }
+
+  function updateResults() {
+    var from = resolveInput(fromInput);
+    var to = resolveInput(toInput);
+    journeyList.replaceChildren();
+    tomorrow.replaceChildren();
+    tomorrow.hidden = true;
+    lastBuses.hidden = true;
+    count.textContent = '';
+    status.hidden = false;
+    updateMarkers(from, to);
+    var missingLocations = [from, to].filter(function (stop) { return stop && !stop.located; });
+    notice('selection-notice', missingLocations.length ?
+      missingLocations.map(function (stop) { return stop.name; }).join('·') + ': 위치 미확인 정류장이에요. 시간표로 경로를 찾아요.' : '');
+    if (!from || !to) {
+      status.textContent = '출발과 도착 정류장을 목록에서 골라 주세요.';
+      summary.textContent = status.textContent;
+      return;
+    }
+    if (from.id === to.id) {
+      status.textContent = '출발과 도착이 같아요';
+      summary.textContent = status.textContent;
+      return;
+    }
+    if (!/^\d{2}:\d{2}$/.test(timeInput.value)) {
+      status.textContent = '출발 시각을 골라 주세요.';
+      summary.textContent = status.textContent;
+      return;
+    }
+    var info = pairInfo(from.id, to.id);
+    if (!info.first) {
+      status.textContent = '갈아타기 한 번으로 갈 수 있는 버스가 없어요';
+      summary.textContent = status.textContent;
+      status.appendChild(element('span', 'notice', ' 남해공용터미널이나 지족을 중간 도착지로 골라 나누어 찾아보세요.'));
+      return;
+    }
+    // Ask for all candidates first, so duplicate arrivals do not consume the eight rows.
+    var journeys = uniqueJourneys(engine.findJourneys(index, from.id, to.id, engine.toMin(timeInput.value), { limit: Infinity }));
+    if (journeys.length) {
+      status.hidden = true;
+      count.textContent = journeys.length + '개 경로';
+      summary.textContent = to.name + ' 행 버스 ' + journeys.length + '개, 첫 버스 ' + engine.displayDep(journeys[0].dep).text;
+      journeys.forEach(function (journey) { journeyList.appendChild(renderJourney(journey, 'li')); });
+    } else {
+      status.textContent = '오늘 남은 버스가 없어요';
+      summary.textContent = status.textContent + '. 내일 첫차 ' + engine.displayDep(info.first.dep).text;
+      tomorrow.hidden = false;
+      tomorrow.appendChild(element('h2', '', '내일 첫차'));
+      tomorrow.appendChild(renderJourney(info.first));
+    }
+    lastBuses.hidden = false;
+    renderLast('last-outbound', '⚠ 오늘 마지막', from, to);
+    renderLast('last-return', '↩ 돌아오는 막차', to, from);
+  }
+
+  function selectStop(input, stop) {
+    input.value = stopLabel(stop);
+    updateResults();
+    if (map) map.closePopup();
+    if (!window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
+  }
+
+  function stopPopup(stop) {
+    var popup = element('div');
+    popup.appendChild(element('strong', 'popup-name', stop.name));
+    popup.appendChild(element('p', 'popup-lines', stop.lines.join(' · ')));
+    var actions = element('div', 'popup-actions');
+    [['출발로', fromInput, 'from'], ['도착으로', toInput, 'to']].forEach(function (choice) {
+      var button = element('button', '', choice[0]);
+      button.type = 'button';
+      button.id = 'popup-' + choice[2] + '-' + stop.id;
+      button.addEventListener('click', function () { selectStop(choice[1], stop); });
+      actions.appendChild(button);
+    });
+    popup.appendChild(actions);
+    var link = element('a', '', 'OpenStreetMap에서 보기');
+    link.href = 'https://www.openstreetmap.org/?mlat=' + stop.lat + '&mlon=' + stop.lng + '#map=17/' + stop.lat + '/' + stop.lng;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    popup.appendChild(link);
+    return popup;
+  }
+
+  function hasMapSize() {
+    if (!map) return false;
+    var size = map.getSize();
+    return Number.isFinite(size.x) && Number.isFinite(size.y) && size.x > 0 && size.y > 0;
+  }
+
+  function hasValidMapView() {
+    return map && map._loaded && Number.isFinite(map.getZoom()) && hasMapSize();
+  }
+
+  function fitMap() {
+    if (!map || !bounds || !bounds.isValid()) return;
+    fitPending = true;
+    if (!hasMapSize()) return;
+    // Clear before fitBounds emits zoomend so callback recovery can re-arm it.
+    fitPending = false;
+    map.fitBounds(bounds, { padding: [32, 40], animate: false });
+  }
+
+  function recoverMapView(error) {
+    console.error('Map callback failed:', error);
+    fitPending = true;
+    if (recoveringMap) return;
+    recoveringMap = true;
+    try {
+      map.setView(bounds.getCenter(), 10, { animate: false });
+    } catch (resetError) {
+      console.error('Map recovery failed:', resetError);
+    } finally {
+      recoveringMap = false;
+      fitPending = true;
+    }
+  }
+
+  function resizeMap() {
+    try {
+      if (!map) return;
+      // getSize can still cache the old zero size until invalidateSize runs.
+      var container = map.getContainer();
+      if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
+      map.invalidateSize({ animate: false });
+      if (fitPending) {
+        fitMap();
+        updateMarkers(resolveInput(fromInput), resolveInput(toInput));
+      }
+    } catch (error) {
+      recoverMapView(error);
+    }
+  }
+
+  function showPlaceLabels() {
+    if (placeLabels) return;
+    placeLabels = window.L.layerGroup();
+    places.forEach(function (place) {
+      var stop = data.stops.find(function (stop) { return stop.id === place.id; });
+      if (!stop || !stop.located) return;
+      var text = element('span', '', place.label);
+      window.L.marker([stop.lat, stop.lng], {
+        icon: window.L.divIcon({
+          className: 'place-label', html: text, iconSize: [76, 22], iconAnchor: [38, -12]
+        }),
+        interactive: false, keyboard: false
+      }).addTo(placeLabels);
+    });
+    placeLabels.addTo(map);
+  }
+
+  function setupMarkerKeyboard(marker, stop) {
+    var path = marker.getElement();
+    if (!path) return;
+    path.setAttribute('tabindex', '0');
+    path.setAttribute('role', 'button');
+    path.setAttribute('aria-label', stop.name + ' 정류장 · 출발·도착 선택');
+    path.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        marker.openPopup();
+      }
+    });
+  }
+
+  function initMap() {
+    if (!window.L) {
+      document.getElementById('fit-map').hidden = true;
+      notice('map-notice', '지도를 불러오지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
+      return;
+    }
+    bounds = window.L.latLngBounds(locatedStops.map(function (stop) { return [stop.lat, stop.lng]; }));
+    map = window.L.map('map', {
+      zoomControl: false, attributionControl: false,
+      zoomAnimation: !reducedMotion.matches, fadeAnimation: !reducedMotion.matches,
+      markerZoomAnimation: !reducedMotion.matches
+    });
+    map.setView(bounds.getCenter(), 10, { animate: false });
+    window.L.control.zoom({ position: 'topright', zoomInTitle: '확대', zoomOutTitle: '축소' }).addTo(map);
+    fitMap();
+    // Keep invisible tap targets below all visible stop markers and route lines.
+    map.createPane('stopTapPane').style.zIndex = 399;
+    var seen = new Set();
+    Object.keys(data.timetables.patterns).forEach(function (id) {
+      var pattern = data.timetables.patterns[id];
+      var sequence = pattern.stops.map(function (name) { return index.stopsByName[name].id; });
+      var forward = JSON.stringify(sequence);
+      var reverse = JSON.stringify(sequence.slice().reverse());
+      var key = forward < reverse ? forward : reverse;
+      if (seen.has(key)) return;
+      seen.add(key);
+      var coordinates = sequence.map(function (stopId) { return index.stopsById[stopId]; })
+        .filter(function (stop) { return stop.located; })
+        .map(function (stop) { return [stop.lat, stop.lng]; });
+      if (coordinates.length > 1) window.L.polyline(coordinates, { color: pattern.color, weight: 3, opacity: 0.65, interactive: false }).addTo(map);
+    });
+    locatedStops.forEach(function (stop) {
+      var marker = window.L.circleMarker([stop.lat, stop.lng], { radius: 4 });
+      marker.bindPopup(function () { return stopPopup(stop); }, { maxWidth: 285 });
+      marker.on('add', function () { setupMarkerKeyboard(marker, stop); });
+      var target = window.L.circleMarker([stop.lat, stop.lng], {
+        pane: 'stopTapPane', radius: 11, stroke: false, fill: true, fillOpacity: 0
+      });
+      target.on('click', function () { marker.openPopup(); });
+      target.on('add', function () {
+        var path = target.getElement();
+        if (path) {
+          path.setAttribute('tabindex', '-1');
+          path.setAttribute('aria-hidden', 'true');
+        }
+      });
+      markers.set(stop.id, marker);
+      tapTargets.set(stop.id, target);
+    });
+    map.on('zoomend', function () {
+      try {
+        if (recoveringMap || !hasValidMapView()) return;
+        updateMarkers(resolveInput(fromInput), resolveInput(toInput));
+      } catch (error) {
+        recoverMapView(error);
+      }
+    });
+    document.getElementById('map-caption').textContent = inViewer ?
+      '정류장 선택 · 배경 지도 없이 노선만 표시해요' : '정류장을 눌러 출발·도착 선택';
+    if (inViewer) {
+      showPlaceLabels();
+    } else {
+      var attribution = window.L.control.attribution({ prefix: false }).addTo(map);
+      tileLayer = window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors<\/a>'
+      });
+      var tileFailures = 0;
+      tileLayer.on('tileerror', function () {
+        try {
+          tileFailures += 1;
+          if (tileFailures > 5 && map.hasLayer(tileLayer)) {
+            map.removeLayer(tileLayer);
+            showPlaceLabels();
+            attribution.remove();
+            document.getElementById('osm-attribution').hidden = true;
+            document.getElementById('map-caption').textContent = '정류장 선택 · 배경 지도 없이 노선만 표시해요';
+            notice('map-notice', '배경 지도를 불러오지 못해 노선과 정류장만 표시해요.');
+          }
+        } catch (error) {
+          recoverMapView(error);
+        }
+      });
+      tileLayer.addTo(map);
+      document.getElementById('osm-attribution').hidden = false;
+      locateButton.hidden = !navigator.geolocation;
+    }
+    if (typeof ResizeObserver === 'function') {
+      new ResizeObserver(resizeMap).observe(document.getElementById('map'));
+    }
+    window.addEventListener('resize', resizeMap);
+  }
+
+  data.stops.slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ko'); }).forEach(function (stop) {
+    var option = element('option');
+    option.value = stopLabel(stop);
+    document.getElementById('stop-options').appendChild(option);
+  });
+  data.timetables.meta.sources.forEach(function (source) {
+    var item = element('li');
+    var link = element('a', '', source.line + ' · ' + source.revision + ' 개정');
+    link.href = source.url;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    item.appendChild(link);
+    document.getElementById('source-list').appendChild(item);
+  });
+  data.timetables.meta.notes.forEach(function (note) {
+    document.getElementById('all-notes').appendChild(element('li', '', note.text));
+  });
+  document.getElementById('contact').textContent = data.timetables.meta.contact;
+  document.getElementById('planner').addEventListener('submit', function (event) { event.preventDefault(); });
+  [fromInput, toInput, timeInput].forEach(function (input) {
+    ['input', 'change'].forEach(function (type) {
+      input.addEventListener(type, function () {
+        if (input === timeInput) timeEdited = true;
+        updateResults();
+      });
+    });
+  });
+  document.getElementById('swap-stops').addEventListener('click', function () {
+    var previous = fromInput.value;
+    fromInput.value = toInput.value;
+    toInput.value = previous;
+    updateResults();
+  });
+  document.getElementById('time-now').addEventListener('click', function () {
+    timeEdited = false;
+    timeInput.value = nowInSeoul();
+    updateResults();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && !timeEdited) {
+      timeInput.value = nowInSeoul();
+      updateResults();
+    }
+  });
+  document.getElementById('fit-map').addEventListener('click', fitMap);
+  locateButton.addEventListener('click', function () {
+    if (inViewer || !navigator.geolocation || !locatedStops.length) return;
+    locateButton.disabled = true;
+    navigator.geolocation.getCurrentPosition(function (position) {
+      locateButton.disabled = false;
+      var point = { lat: position.coords.latitude, lng: position.coords.longitude };
+      var nearest = locatedStops.reduce(function (best, stop) {
+        return engine.distanceKm(point, stop) < engine.distanceKm(point, best) ? stop : best;
+      }, locatedStops[0]);
+      selectStop(fromInput, nearest);
+      notice('location-notice', '가장 가까운 정류장인 ' + nearest.name + '을 출발로 골랐어요.');
+      map.setView([nearest.lat, nearest.lng], 14, { animate: !reducedMotion.matches });
+      markers.get(nearest.id).openPopup();
+    }, function () {
+      locateButton.disabled = false;
+      locateButton.hidden = true;
+      notice('location-notice', '위치를 확인하지 못했어요. 출발 정류장을 이름으로 골라 주세요.');
+    }, { timeout: 10000, maximumAge: 60000, enableHighAccuracy: false });
+  });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
+    updateMarkers(resolveInput(fromInput), resolveInput(toInput));
+  });
+  timeInput.value = nowInSeoul();
+  // Render the planner independently so a blocked CDN cannot prevent a search.
+  updateResults();
+  try {
+    initMap();
+    updateMarkers(resolveInput(fromInput), resolveInput(toInput));
+  } catch (error) {
+    locateButton.hidden = true;
+    document.getElementById('fit-map').hidden = true;
+    notice('map-notice', '지도를 표시하지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
+    console.error('Map initialization failed:', error);
+  }
+})();
+</script>

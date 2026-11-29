@@ -1,0 +1,239 @@
+(function () {
+  'use strict';
+
+  window.NamhaeBus = window.NamhaeBus || {};
+
+  // "HH:MM" -> minutes since midnight. "07:05" -> 425
+  function toMin(hhmm) {
+    var parts = String(hhmm).split(':');
+    return Number(parts[0]) * 60 + Number(parts[1]);
+  }
+
+  function pad2(n) {
+    return (n < 10 ? '0' : '') + n;
+  }
+
+  // minutes since midnight -> "HH:MM". 425 -> "07:05"
+  function fmt(min) {
+    var h = Math.floor(min / 60);
+    var m = min % 60;
+    return pad2(h) + ':' + pad2(m);
+  }
+
+  // Printed aliases resolve to the original, canonical stop objects.
+  function indexStopsByName(stops) {
+    var index = Object.create(null);
+    for (var i = 0; i < stops.length; i++) {
+      var stop = stops[i];
+      for (var j = 0; j < stop.aliases.length; j++) {
+        var alias = stop.aliases[j];
+        if (Object.prototype.hasOwnProperty.call(index, alias) && index[alias] !== stop) {
+          throw new Error('Duplicate stop alias: ' + alias);
+        }
+        index[alias] = stop;
+      }
+    }
+    return index;
+  }
+
+  function distanceKm(a, b) {
+    var radians = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * radians;
+    var dLng = (b.lng - a.lng) * radians;
+    var sinLat = Math.sin(dLat / 2);
+    var sinLng = Math.sin(dLng / 2);
+    var hav = sinLat * sinLat + Math.cos(a.lat * radians) * Math.cos(b.lat * radians) * sinLng * sinLng;
+    // Clamp floating point drift at the haversine domain boundaries.
+    hav = Math.max(0, Math.min(1, hav));
+    return 6371 * 2 * Math.atan2(Math.sqrt(hav), Math.sqrt(1 - hav));
+  }
+
+  function expandTrip(trip, pattern, stopsByName) {
+    var stops = [];
+    var visits = [];
+    var i;
+    for (i = 0; i < pattern.stops.length; i++) {
+      var name = pattern.stops[i];
+      if (!Object.prototype.hasOwnProperty.call(stopsByName, name)) {
+        throw new Error('Unknown stop: ' + name);
+      }
+      var stop = stopsByName[name];
+      var estimated = trip.times[i] === null;
+      stops.push(stop);
+      visits.push({
+        stop: stop.id,
+        min: estimated ? null : toMin(trip.times[i]),
+        estimated: estimated
+      });
+    }
+
+    // Every untimed run has printed visits on both sides.
+    var start = 0;
+    for (var end = 1; end < visits.length; end++) {
+      if (visits[end].estimated) continue;
+      if (end > start + 1) {
+        var useDistance = true;
+        for (i = start; i <= end; i++) {
+          if (!stops[i].located) useDistance = false;
+        }
+
+        var distances = [0];
+        var total = 0;
+        if (useDistance) {
+          for (i = start + 1; i <= end; i++) {
+            total += distanceKm(stops[i - 1], stops[i]);
+            distances.push(total);
+          }
+        }
+        useDistance = useDistance && total > 0;
+
+        var ta = visits[start].min;
+        var tb = visits[end].min;
+        for (i = start + 1; i < end; i++) {
+          var fraction = useDistance ? distances[i - start] / total : (i - start) / (end - start);
+          visits[i].min = Math.round(ta + (tb - ta) * fraction);
+        }
+      }
+      start = end;
+    }
+    return visits;
+  }
+
+  function displayDep(visit) {
+    var min = visit.estimated ? visit.min - 2 : visit.min;
+    return { text: (visit.estimated ? '약 ' : '') + fmt(min), min: min };
+  }
+
+  function buildIndex(timetables, stops) {
+    var stopsByName = indexStopsByName(stops);
+    var stopsById = Object.create(null);
+    for (var i = 0; i < stops.length; i++) {
+      stopsById[stops[i].id] = stops[i];
+    }
+    var trips = timetables.trips.map(function (trip, tripIndex) {
+      var pattern = timetables.patterns[trip.pattern];
+      return {
+        tripIndex: tripIndex,
+        pattern: trip.pattern,
+        route: pattern.route,
+        line: pattern.line,
+        visits: expandTrip(trip, pattern, stopsByName)
+      };
+    });
+    return { stopsByName: stopsByName, stopsById: stopsById, trips: trips };
+  }
+
+  function resolveStopId(index, name) {
+    var stop = index.stopsById[name] || index.stopsByName[name];
+    return stop ? stop.id : null;
+  }
+
+  function compareJourneys(a, b) {
+    return a.arr.min - b.arr.min || displayDep(b.dep).min - displayDep(a.dep).min ||
+      (a.dep.estimated - b.dep.estimated) || a.legs.length - b.legs.length;
+  }
+
+  function makeLeg(trip, from, to) {
+    return { route: trip.route, pattern: trip.pattern, from: from, to: to };
+  }
+
+  function makeJourney(legs) {
+    return { legs: legs, dep: legs[0].from, arr: legs[legs.length - 1].to };
+  }
+
+  function findJourneys(index, from, to, afterMin, opts) {
+    from = resolveStopId(index, from);
+    to = resolveStopId(index, to);
+    if (from === null || to === null || from === to) return [];
+    opts = opts || {};
+    var transferMin = opts.transferMin === undefined ? 5 : opts.transferMin;
+    var limit = opts.limit === undefined ? 8 : opts.limit;
+    var maxTransfers = opts.maxTransfers === undefined ? 1 : opts.maxTransfers;
+    var perBoarding = opts.dedupe === 'boarding';
+    var journeys = [];
+
+    index.trips.forEach(function (tripA) {
+      // Default: one best journey per trip. Boarding mode keeps one per visit.
+      var best = null;
+      function consider(legs) {
+        var journey = makeJourney(legs);
+        if (best === null || compareJourneys(journey, best) < 0) best = journey;
+      }
+
+      var visitsA = tripA.visits;
+      for (var i = 0; i < visitsA.length; i++) {
+        var departure = visitsA[i];
+        if (departure.stop !== from || displayDep(departure).min < afterMin) continue;
+        for (var k = i + 1; k < visitsA.length; k++) {
+          var arrival = visitsA[k];
+          if (arrival.stop === to) {
+            consider([makeLeg(tripA, departure, arrival)]);
+          }
+          if (maxTransfers === 0 || arrival.estimated || arrival.stop === from || arrival.stop === to) continue;
+
+          for (var b = 0; b < index.trips.length; b++) {
+            var tripB = index.trips[b];
+            if (tripB.tripIndex === tripA.tripIndex) continue;
+            var visitsB = tripB.visits;
+            for (var m = 0; m < visitsB.length; m++) {
+              var transferDeparture = visitsB[m];
+              if (transferDeparture.stop !== arrival.stop || transferDeparture.estimated ||
+                  transferDeparture.min < arrival.min + transferMin) continue;
+              for (var n = m + 1; n < visitsB.length; n++) {
+                if (visitsB[n].stop !== to) continue;
+                consider([
+                  makeLeg(tripA, departure, arrival),
+                  makeLeg(tripB, transferDeparture, visitsB[n])
+                ]);
+              }
+            }
+          }
+        }
+        if (perBoarding && best !== null) {
+          journeys.push(best);
+          best = null;
+        }
+      }
+      if (best !== null) journeys.push(best);
+    });
+    journeys.sort(compareJourneys);
+    return journeys.slice(0, limit);
+  }
+
+  function compareDepartures(a, b, latest) {
+    var departureDiff = displayDep(a.dep).min - displayDep(b.dep).min;
+    return (latest ? -departureDiff : departureDiff) || a.arr.min - b.arr.min;
+  }
+
+  function lastJourneys(index, from, to) {
+    var journeys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity, dedupe: 'boarding' });
+    var directJourneys = findJourneys(index, from, to, 0, {
+      transferMin: 5, limit: Infinity, maxTransfers: 0, dedupe: 'boarding'
+    });
+    var result = { overall: null, direct: null };
+    journeys.forEach(function (journey) {
+      if (result.overall === null || compareDepartures(journey, result.overall, true) < 0) result.overall = journey;
+    });
+    directJourneys.forEach(function (journey) {
+      if (result.direct === null || compareDepartures(journey, result.direct, true) < 0) result.direct = journey;
+    });
+    return result;
+  }
+
+  function firstJourney(index, from, to) {
+    return findJourneys(index, from, to, 0, { transferMin: 5, limit: 1 })[0] || null;
+  }
+
+  window.NamhaeBus.engine = {
+    toMin: toMin,
+    fmt: fmt,
+    indexStopsByName: indexStopsByName,
+    distanceKm: distanceKm,
+    expandTrip: expandTrip,
+    displayDep: displayDep,
+    buildIndex: buildIndex,
+    findJourneys: findJourneys,
+    lastJourneys: lastJourneys,
+    firstJourney: firstJourney
+  };
+})();
