@@ -591,6 +591,51 @@
     eq(E.firstJourney(index, 'A', 'C'), journeys[0]);
   });
 
+  test('waitMinutes uses displayed departure', function () {
+    eq(E.waitMinutes({ min: 1005, estimated: false }, 993), 12);
+    eq(E.waitMinutes({ min: 1005, estimated: true }, 993), 10);
+    eq(E.waitMinutes({ min: 990, estimated: false }, 993), null);
+  });
+  test('formatWait now', function () {
+    eq(E.formatWait(12, false, 993, true), '12분 남음');
+    eq(E.formatWait(12, true, 993, true), '약 12분 남음');
+    eq(E.formatWait(0, false, 993, true), '곧 출발');
+    eq(E.formatWait(60, false, 993, true), '1시간 남음');
+    eq(E.formatWait(65, false, 993, true), '1시간 5분 남음');
+  });
+  test('formatWait chosen time', function () {
+    eq(E.formatWait(12, false, 960, false), '16:00 기준 12분');
+    eq(E.formatWait(12, true, 960, false), '16:00 기준 약 12분');
+    eq(E.formatWait(0, false, 960, false), '16:00 기준 곧 출발');
+  });
+  test('formatDistance', function () {
+    eq(E.formatDistance(0.153), '약 150m');
+    eq(E.formatDistance(0.004), '약 10m');
+    eq(E.formatDistance(1.234), '약 1.2km');
+    eq(E.formatDistance(12.04), '약 12km');
+  });
+  test('nearestStop', function () {
+    var stops = distanceStops().concat([{ id: 'X', aliases: ['X'], lat: null, lng: null, located: false }]);
+    var near = E.nearestStop(stops, { lat: 34.0 + 0.4 / 111.195, lng: 128.0 });
+    eq([near.stop.id, Math.round(near.km * 10) / 10], ['A', 0.4]);
+    eq(E.nearestStop([], { lat: 34, lng: 128 }), null);
+  });
+  test('nearestStop far point', function () {
+    var far = E.nearestStop(distanceStops(), { lat: 37.5665, lng: 126.978 });  // 서울
+    eq([far.stop.id, far.km > 1], ['C', true]);
+  });
+  test('kakaoDirectionsUrl', function () {
+    eq(E.kakaoDirectionsUrl({ name: '상주', lat: 34.7205, lng: 127.981 }),
+       'https://map.kakao.com/link/to/%EC%83%81%EC%A3%BC,34.7205,127.981');
+  });
+  test('dayJourneys real data', function () {
+    var index = E.buildIndex(window.NAMHAE_DATA.timetables, window.NAMHAE_DATA.stops);
+    var list = E.dayJourneys(index, '남해공용터미널', '상주');
+    var deps = list.map(function (j) { return E.displayDep(j.dep).min; });
+    eq(deps.slice().sort(function (a, b) { return a - b; }), deps);
+    eq(list.some(function (j) { return E.displayDep(j.dep).text === '15:35' && E.fmt(j.arr.min) === '16:04'; }), true);
+  });
+
   // ---- runner: stops at the first failure ----
   for (var i = 0; i < tests.length; i++) {
     try {

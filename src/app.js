@@ -32,7 +32,7 @@
   var hubs = new Set(places.map(function (place) { return place.id; }));
   var routesByStop = new Map();
   var placeLabels = null;
-  var visitTrips = new WeakMap();
+  var visitTrips = index.visitTrips;
   var pairCache = new Map();
   var map = null;
   var bounds = null;
@@ -52,10 +52,6 @@
       routes.add(pattern.route);
       if (routes.size >= 3) hubs.add(id);
     });
-  });
-
-  index.trips.forEach(function (trip) {
-    trip.visits.forEach(function (visit) { visitTrips.set(visit, trip); });
   });
 
   function element(tag, className, text) {
@@ -88,34 +84,8 @@
       parts.find(function (part) { return part.type === 'minute'; }).value;
   }
 
-  function finalTripKey(journey) {
-    var finalLeg = journey.legs[journey.legs.length - 1];
-    return visitTrips.get(finalLeg.to).tripIndex + ':' + journey.arr.min;
-  }
-
   function uniqueJourneys(journeys) {
-    var best = new Map();
-    journeys.forEach(function (journey) {
-      var key = finalTripKey(journey);
-      var previous = best.get(key);
-      if (!previous || engine.displayDep(journey.dep).min > engine.displayDep(previous.dep).min ||
-          (engine.displayDep(journey.dep).min === engine.displayDep(previous.dep).min &&
-           journey.legs.length < previous.legs.length)) best.set(key, journey);
-    });
-    var candidates = Array.from(best.values());
-    return candidates.filter(function (journey) {
-      var departure = engine.displayDep(journey.dep).min;
-      return !candidates.some(function (other) {
-        var otherDeparture = engine.displayDep(other.dep).min;
-        return otherDeparture >= departure && other.arr.min <= journey.arr.min &&
-          other.legs.length <= journey.legs.length &&
-          (otherDeparture > departure || other.arr.min < journey.arr.min ||
-           other.legs.length < journey.legs.length);
-      });
-    }).sort(function (a, b) {
-      return a.arr.min - b.arr.min || engine.displayDep(b.dep).min - engine.displayDep(a.dep).min ||
-        (a.dep.estimated - b.dep.estimated) || a.legs.length - b.legs.length;
-    }).slice(0, 8);
+    return engine.pruneJourneys(index, journeys).slice(0, 8);
   }
 
   function journeySignature(journey) {

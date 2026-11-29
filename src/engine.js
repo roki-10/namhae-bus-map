@@ -48,6 +48,26 @@
     return 6371 * 2 * Math.atan2(Math.sqrt(hav), Math.sqrt(1 - hav));
   }
 
+  function formatDistance(km) {
+    if (km < 1) return '약 ' + Math.max(10, Math.round(km * 100) * 10) + 'm';
+    if (km < 10) return '약 ' + Math.round(km * 10) / 10 + 'km';
+    return '약 ' + Math.round(km) + 'km';
+  }
+
+  function nearestStop(stops, point) {
+    var nearest = null;
+    stops.forEach(function (stop) {
+      if (!stop.located) return;
+      var km = distanceKm(point, stop);
+      if (nearest === null || km < nearest.km) nearest = { stop: stop, km: km };
+    });
+    return nearest;
+  }
+
+  function kakaoDirectionsUrl(stop) {
+    return 'https://map.kakao.com/link/to/' + encodeURIComponent(stop.name) + ',' + stop.lat + ',' + stop.lng;
+  }
+
   function expandTrip(trip, pattern, stopsByName) {
     var stops = [];
     var visits = [];
@@ -104,23 +124,44 @@
     return { text: (visit.estimated ? '약 ' : '') + fmt(min), min: min };
   }
 
+  function waitMinutes(visit, baseMin) {
+    var minutes = displayDep(visit).min - baseMin;
+    return minutes < 0 ? null : minutes;
+  }
+
+  function formatWait(minutes, estimated, baseMin, baseIsNow) {
+    var prefix = baseIsNow ? '' : fmt(baseMin) + ' 기준 ';
+    if (minutes === 0) return prefix + '곧 출발';
+
+    var hours = Math.floor(minutes / 60);
+    var remaining = minutes % 60;
+    var duration = minutes + '분';
+    if (hours > 0) {
+      duration = hours + '시간' + (remaining ? ' ' + remaining + '분' : '');
+    }
+    return prefix + (estimated ? '약 ' : '') + duration + (baseIsNow ? ' 남음' : '');
+  }
+
   function buildIndex(timetables, stops) {
     var stopsByName = indexStopsByName(stops);
     var stopsById = Object.create(null);
     for (var i = 0; i < stops.length; i++) {
       stopsById[stops[i].id] = stops[i];
     }
+    var visitTrips = new Map();
     var trips = timetables.trips.map(function (trip, tripIndex) {
       var pattern = timetables.patterns[trip.pattern];
-      return {
+      var indexedTrip = {
         tripIndex: tripIndex,
         pattern: trip.pattern,
         route: pattern.route,
         line: pattern.line,
         visits: expandTrip(trip, pattern, stopsByName)
       };
+      indexedTrip.visits.forEach(function (visit) { visitTrips.set(visit, indexedTrip); });
+      return indexedTrip;
     });
-    return { stopsByName: stopsByName, stopsById: stopsById, trips: trips };
+    return { stopsByName: stopsByName, stopsById: stopsById, trips: trips, visitTrips: visitTrips };
   }
 
   function resolveStopId(index, name) {
@@ -205,6 +246,34 @@
     return (latest ? -departureDiff : departureDiff) || a.arr.min - b.arr.min;
   }
 
+  function pruneJourneys(index, journeys) {
+    var best = new Map();
+    journeys.forEach(function (journey) {
+      var finalLeg = journey.legs[journey.legs.length - 1];
+      var key = index.visitTrips.get(finalLeg.to).tripIndex + ':' + journey.arr.min;
+      var previous = best.get(key);
+      if (!previous || displayDep(journey.dep).min > displayDep(previous.dep).min ||
+          (displayDep(journey.dep).min === displayDep(previous.dep).min &&
+           journey.legs.length < previous.legs.length)) best.set(key, journey);
+    });
+    var candidates = Array.from(best.values());
+    return candidates.filter(function (journey) {
+      var departure = displayDep(journey.dep).min;
+      return !candidates.some(function (other) {
+        var otherDeparture = displayDep(other.dep).min;
+        return otherDeparture >= departure && other.arr.min <= journey.arr.min &&
+          other.legs.length <= journey.legs.length &&
+          (otherDeparture > departure || other.arr.min < journey.arr.min ||
+           other.legs.length < journey.legs.length);
+      });
+    }).sort(compareJourneys);
+  }
+
+  function dayJourneys(index, from, to) {
+    return pruneJourneys(index, findJourneys(index, from, to, 0, { limit: Infinity }))
+      .sort(function (a, b) { return compareDepartures(a, b, false); });
+  }
+
   function lastJourneys(index, from, to) {
     var journeys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity, dedupe: 'boarding' });
     var directJourneys = findJourneys(index, from, to, 0, {
@@ -229,10 +298,17 @@
     fmt: fmt,
     indexStopsByName: indexStopsByName,
     distanceKm: distanceKm,
+    formatDistance: formatDistance,
+    nearestStop: nearestStop,
+    kakaoDirectionsUrl: kakaoDirectionsUrl,
     expandTrip: expandTrip,
     displayDep: displayDep,
+    waitMinutes: waitMinutes,
+    formatWait: formatWait,
     buildIndex: buildIndex,
     findJourneys: findJourneys,
+    pruneJourneys: pruneJourneys,
+    dayJourneys: dayJourneys,
     lastJourneys: lastJourneys,
     firstJourney: firstJourney
   };
