@@ -528,9 +528,11 @@
     eq(first.legs[0].route, '501');
   });
 
-  test('real data: first 지족 → 남해공용터미널 uses printed 08:07', function () {
+  test('real data: first 지족 → 남해공용터미널 uses printed 07:03', function () {
     var first = E.firstJourney(realIndex(), '지족', '남해공용터미널');
-    eq(E.displayDep(first.dep).text, '08:07');
+    eq([E.displayDep(first.dep).text, E.fmt(first.arr.min)], ['07:03', '07:34']);
+    eq(first.legs.length, 1);
+    eq(first.legs[0].route, '602');
     eq(first.dep.estimated, false);
   });
 
