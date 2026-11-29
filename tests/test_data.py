@@ -291,6 +291,13 @@ class TimetableDataTest(unittest.TestCase):
                 self.assertTrue(n["pattern"] is None or n["pattern"] in self.patterns, n)
                 self.assertTrue(n["stop"] is None or n["stop"] in all_stops, n)
 
+    def test_306_out_warns_about_short_wangji_noryang_timing(self):
+        self.assertTrue(any(
+            note["pattern"] == "306-out" and note["stop"] is None
+            and "왕지" in note["text"] and "노량" in note["text"]
+            for note in self.data["meta"]["notes"]
+        ))
+
     def test_route_set(self):
         routes = {p["route"] for p in self.patterns.values()}
         self.assertEqual(routes, EXPECTED_ROUTES)
