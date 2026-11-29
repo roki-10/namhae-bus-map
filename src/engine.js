@@ -129,7 +129,8 @@
   }
 
   function compareJourneys(a, b) {
-    return a.arr.min - b.arr.min || b.dep.min - a.dep.min || a.legs.length - b.legs.length;
+    return a.arr.min - b.arr.min || displayDep(b.dep).min - displayDep(a.dep).min ||
+      (a.dep.estimated - b.dep.estimated) || a.legs.length - b.legs.length;
   }
 
   function makeLeg(trip, from, to) {
@@ -148,10 +149,11 @@
     var transferMin = opts.transferMin === undefined ? 5 : opts.transferMin;
     var limit = opts.limit === undefined ? 8 : opts.limit;
     var maxTransfers = opts.maxTransfers === undefined ? 1 : opts.maxTransfers;
+    var perBoarding = opts.dedupe === 'boarding';
     var journeys = [];
 
     index.trips.forEach(function (tripA) {
-      // Keep only the best allowed journey starting on this particular trip.
+      // Default: one best journey per trip. Boarding mode keeps one per visit.
       var best = null;
       function consider(legs) {
         var journey = makeJourney(legs);
@@ -187,6 +189,10 @@
             }
           }
         }
+        if (perBoarding && best !== null) {
+          journeys.push(best);
+          best = null;
+        }
       }
       if (best !== null) journeys.push(best);
     });
@@ -200,8 +206,10 @@
   }
 
   function lastJourneys(index, from, to) {
-    var journeys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity });
-    var directJourneys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity, maxTransfers: 0 });
+    var journeys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity, dedupe: 'boarding' });
+    var directJourneys = findJourneys(index, from, to, 0, {
+      transferMin: 5, limit: Infinity, maxTransfers: 0, dedupe: 'boarding'
+    });
     var result = { overall: null, direct: null };
     journeys.forEach(function (journey) {
       if (result.overall === null || compareDepartures(journey, result.overall, true) < 0) result.overall = journey;
@@ -213,14 +221,7 @@
   }
 
   function firstJourney(index, from, to) {
-    var journeys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity });
-    var first = null;
-    journeys.forEach(function (journey) {
-      if (first === null || compareDepartures(journey, first, false) < 0) {
-        first = journey;
-      }
-    });
-    return first;
+    return findJourneys(index, from, to, 0, { transferMin: 5, limit: 1 })[0] || null;
   }
 
   window.NamhaeBus.engine = {

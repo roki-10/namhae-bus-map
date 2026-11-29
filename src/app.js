@@ -9,6 +9,7 @@
   var fromInput = document.getElementById('from-stop');
   var toInput = document.getElementById('to-stop');
   var timeInput = document.getElementById('departure-time');
+  var timeEdited = false;
   var journeyList = document.getElementById('journey-list');
   var status = document.getElementById('result-status');
   var summary = document.getElementById('results-summary');
@@ -29,7 +30,7 @@
     { label: '삼천포', id: '부두주차장' }
   ];
   var hubs = new Set(places.map(function (place) { return place.id; }));
-  var patternCounts = new Map();
+  var routesByStop = new Map();
   var placeLabels = null;
   var visitTrips = new WeakMap();
   var pairCache = new Map();
@@ -41,13 +42,15 @@
   var locatedStops = data.stops.filter(function (stop) { return stop.located; });
 
   Object.keys(data.timetables.patterns).forEach(function (id) {
-    var patternStops = new Set(data.timetables.patterns[id].stops.map(function (name) {
+    var pattern = data.timetables.patterns[id];
+    var patternStops = new Set(pattern.stops.map(function (name) {
       return index.stopsByName[name].id;
     }));
     patternStops.forEach(function (id) {
-      var total = (patternCounts.get(id) || 0) + 1;
-      patternCounts.set(id, total);
-      if (total >= 3) hubs.add(id);
+      if (!routesByStop.has(id)) routesByStop.set(id, new Set());
+      var routes = routesByStop.get(id);
+      routes.add(pattern.route);
+      if (routes.size >= 3) hubs.add(id);
     });
   });
 
@@ -99,8 +102,19 @@
           (engine.displayDep(journey.dep).min === engine.displayDep(previous.dep).min &&
            journey.legs.length < previous.legs.length)) best.set(key, journey);
     });
-    return Array.from(best.values()).sort(function (a, b) {
-      return a.arr.min - b.arr.min || b.dep.min - a.dep.min || a.legs.length - b.legs.length;
+    var candidates = Array.from(best.values());
+    return candidates.filter(function (journey) {
+      var departure = engine.displayDep(journey.dep).min;
+      return !candidates.some(function (other) {
+        var otherDeparture = engine.displayDep(other.dep).min;
+        return otherDeparture >= departure && other.arr.min <= journey.arr.min &&
+          other.legs.length <= journey.legs.length &&
+          (otherDeparture > departure || other.arr.min < journey.arr.min ||
+           other.legs.length < journey.legs.length);
+      });
+    }).sort(function (a, b) {
+      return a.arr.min - b.arr.min || engine.displayDep(b.dep).min - engine.displayDep(a.dep).min ||
+        (a.dep.estimated - b.dep.estimated) || a.legs.length - b.legs.length;
     }).slice(0, 8);
   }
 
@@ -112,20 +126,20 @@
   }
 
   function notesFor(journey) {
-    var patterns = journey.legs.map(function (leg) { return leg.pattern; });
-    var visited = new Set();
-    journey.legs.forEach(function (leg) {
-      var visits = visitTrips.get(leg.to).visits;
-      visits.slice(visits.indexOf(leg.from), visits.indexOf(leg.to) + 1).forEach(function (visit) {
-        visited.add(visit.stop);
-      });
-    });
     return data.timetables.meta.notes.filter(function (note) {
       var noteStop = index.stopsByName[note.stop] || index.stopsById[note.stop];
       var stopId = noteStop ? noteStop.id : null;
-      return patterns.indexOf(note.pattern) !== -1 ||
-        (stopId && (stopId === journey.dep.stop || stopId === journey.arr.stop)) ||
-        (note.pattern === null && visited.has(stopId));
+      if (note.pattern !== null) {
+        return journey.legs.some(function (leg) {
+          if (leg.pattern !== note.pattern) return false;
+          if (note.stop === null) return true;
+          var visits = visitTrips.get(leg.to).visits;
+          return visits.slice(visits.indexOf(leg.from), visits.indexOf(leg.to) + 1).some(function (visit) {
+            return visit.stop === stopId;
+          });
+        });
+      }
+      return stopId && (stopId === journey.dep.stop || stopId === journey.arr.stop);
     });
   }
 
@@ -147,7 +161,8 @@
       routeText += ' 직행';
     }
     row.appendChild(element('p', 'journey-route', routeText));
-    row.appendChild(element('p', 'journey-duration', '소요 ' + (journey.arr.min - journey.dep.min) + '분'));
+    var duration = Math.round(journey.arr.min - engine.displayDep(journey.dep).min);
+    row.appendChild(element('p', 'journey-duration', duration === 0 ? '소요 1분 미만' : '소요 ' + duration + '분'));
     var notes = notesFor(journey);
     if (notes.length) {
       var list = element('ul', 'journey-notes');
@@ -350,7 +365,10 @@
       var container = map.getContainer();
       if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
       map.invalidateSize({ animate: false });
-      if (fitPending) fitMap();
+      if (fitPending) {
+        fitMap();
+        updateMarkers(resolveInput(fromInput), resolveInput(toInput));
+      }
     } catch (error) {
       recoverMapView(error);
     }
@@ -497,10 +515,15 @@
   data.timetables.meta.notes.forEach(function (note) {
     document.getElementById('all-notes').appendChild(element('li', '', note.text));
   });
+  document.getElementById('contact').textContent = data.timetables.meta.contact;
   document.getElementById('planner').addEventListener('submit', function (event) { event.preventDefault(); });
   [fromInput, toInput, timeInput].forEach(function (input) {
-    input.addEventListener('input', updateResults);
-    input.addEventListener('change', updateResults);
+    ['input', 'change'].forEach(function (type) {
+      input.addEventListener(type, function () {
+        if (input === timeInput) timeEdited = true;
+        updateResults();
+      });
+    });
   });
   document.getElementById('swap-stops').addEventListener('click', function () {
     var previous = fromInput.value;
@@ -509,8 +532,15 @@
     updateResults();
   });
   document.getElementById('time-now').addEventListener('click', function () {
+    timeEdited = false;
     timeInput.value = nowInSeoul();
     updateResults();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && !timeEdited) {
+      timeInput.value = nowInSeoul();
+      updateResults();
+    }
   });
   document.getElementById('fit-map').addEventListener('click', fitMap);
   locateButton.addEventListener('click', function () {

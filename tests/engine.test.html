@@ -427,7 +427,7 @@
     eq(E.firstJourney(index, 'A', 'C'), last.overall);
   });
 
-  test('first and last use departure then earliest arrival', function () {
+  test('first uses earliest arrival; last uses latest departure then earliest arrival', function () {
     var index = journeyIndex({ p: { route: '1', stops: ['A', 'C'] } }, [
       { pattern: 'p', times: ['06:00', '07:30'] },
       { pattern: 'p', times: ['06:00', '07:00'] },
@@ -438,12 +438,12 @@
     ]);
     var first = E.firstJourney(index, 'A', 'C');
     var last = E.lastJourneys(index, 'A', 'C');
-    eq([first.dep.min, first.arr.min], [360, 420]);
+    eq([first.dep.min, first.arr.min], [390, 405]);
     eq([last.overall.dep.min, last.overall.arr.min], [1200, 1260]);
     eq(last.direct, last.overall);
   });
 
-  test('first and last search beyond the default eight journeys', function () {
+  test('first matches earliest result and last searches beyond the default eight journeys', function () {
     var trips = [];
     for (var i = 0; i < 9; i++) {
       trips.push({ pattern: 'p', times: ['10:00', '11:00'] });
@@ -453,7 +453,7 @@
     var index = journeyIndex({ p: { route: '1', stops: ['A', 'C'] } }, trips);
     eq(E.findJourneys(index, 'A', 'C', 0).length, 8);
     eq(E.findJourneys(index, 'A', 'C', 0, { transferMin: 5, limit: Infinity }).length, 11);
-    eq(E.firstJourney(index, 'A', 'C').dep.min, 360);
+    eq(E.firstJourney(index, 'A', 'C').dep.min, 600);
     var last = E.lastJourneys(index, 'A', 'C');
     eq(last.overall.dep.min, 1200);
     eq(last.direct.dep.min, 1200);
@@ -514,6 +514,72 @@
     eq(direct[0].legs.length, 1);
     eq(direct[0].legs[0].pattern, 'Z');
     eq([direct[0].dep.min, direct[0].arr.min], [1190, 1260]);
+  });
+
+  test('real data: first 상주 → 남해공용터미널 is the direct 501', function () {
+    var first = E.firstJourney(realIndex(), '상주', '남해공용터미널');
+    eq([E.displayDep(first.dep).text, E.fmt(first.arr.min)], ['07:10', '07:41']);
+    eq(first.legs.length, 1);
+    eq(first.legs[0].route, '501');
+  });
+
+  test('real data: first 지족 → 남해공용터미널 uses printed 08:07', function () {
+    var first = E.firstJourney(realIndex(), '지족', '남해공용터미널');
+    eq(E.displayDep(first.dep).text, '08:07');
+    eq(first.dep.estimated, false);
+  });
+
+  test('real data: first 수산 → 지족 is 06:34 → 06:40', function () {
+    var first = E.firstJourney(realIndex(), '수산', '지족');
+    eq([E.displayDep(first.dep).text, E.fmt(first.arr.min)], ['06:34', '06:40']);
+  });
+
+  test('real data: last 고모마을 → 상주 uses the later loop boarding', function () {
+    var last = E.lastJourneys(realIndex(), '고모마을', '상주');
+    eq(E.displayDep(last.overall.dep).text, '약 19:37');
+  });
+
+  test('real data: last direct 지족 → 삼동면사무소 uses printed 19:20', function () {
+    var last = E.lastJourneys(realIndex(), '지족', '삼동면사무소');
+    eq(E.displayDep(last.direct.dep).text, '19:20');
+    eq(last.direct.dep.estimated, false);
+  });
+
+  function repeatedBoardingIndex() {
+    return journeyIndex({ loop: { route: '1', stops: ['A', 'C', 'A', 'C'] } }, [
+      { pattern: 'loop', times: ['09:00', '09:10', '09:20', '09:30'] }
+    ]);
+  }
+
+  test('last journey keeps later boarding even when it arrives later on the same trip', function () {
+    var last = E.lastJourneys(repeatedBoardingIndex(), 'A', 'C');
+    eq([last.overall.dep.min, last.overall.arr.min], [560, 570]);
+    eq(last.direct, last.overall);
+  });
+
+  test('boarding dedupe preserves visits while default and trip dedupe preserve one trip', function () {
+    var index = repeatedBoardingIndex();
+    var defaults = E.findJourneys(index, 'A', 'C', 0);
+    eq(defaults.map(function (j) { return [j.dep.min, j.arr.min]; }), [[540, 550]]);
+    eq(E.findJourneys(index, 'A', 'C', 0, { dedupe: 'trip' }), defaults);
+    var boardings = E.findJourneys(index, 'A', 'C', 0, { dedupe: 'boarding' });
+    eq(boardings.map(function (j) { return [j.dep.min, j.arr.min]; }), [[540, 550], [560, 570]]);
+    eq(E.findJourneys(index, 'A', 'C', 550, { dedupe: 'boarding' }), [boardings[1]]);
+  });
+
+  test('equal arrivals compare shown departure before preferring printed departure', function () {
+    var index = journeyIndex({
+      estimated: { route: '1', stops: ['X', 'A', 'C'] },
+      printed: { route: '2', stops: ['A', 'C'] }
+    }, [
+      { pattern: 'estimated', times: ['09:44', null, '10:20'] },
+      { pattern: 'printed', times: ['10:00', '10:20'] }
+    ]);
+    eq(E.displayDep(index.trips[0].visits[1]).min, 600);
+    var journeys = E.findJourneys(index, 'A', 'C', 0);
+    eq(journeys[0].legs[0].pattern, 'printed');
+    eq(journeys[0].dep.estimated, false);
+    eq(E.firstJourney(index, 'A', 'C'), journeys[0]);
   });
 
   // ---- runner: stops at the first failure ----

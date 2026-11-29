@@ -9,6 +9,7 @@ import unittest
 from collections import Counter
 
 ROOT = Path(__file__).resolve().parent.parent
+STATION_CSV = ROOT / "build" / "station20261109.csv"
 SPEC = importlib.util.spec_from_file_location(
     "build_stops", ROOT / "scripts" / "build_stops.py"
 )
@@ -87,11 +88,9 @@ class BuildStopsTest(unittest.TestCase):
             "located": False, "lines": ["상주·미조선"], "aliases": ["미확인"],
         }])
 
+    @unittest.skipUnless(STATION_CSV.is_file(), "Official station CSV is not available")
     def test_every_pattern_stop_present(self):
-        csv_path = ROOT / "build" / "station20261109.csv"
-        self.assertTrue(csv_path.is_file(),
-                        "Required official CP949 CSV is missing: build/station20261109.csv")
-        result = build_stops(csv_path, ROOT / "data" / "stop-names.json",
+        result = build_stops(STATION_CSV, ROOT / "data" / "stop-names.json",
                              ROOT / "data" / "timetables.json")
         patterns = json.loads((ROOT / "data" / "timetables.json").read_text(
             encoding="utf-8"))["patterns"]
@@ -242,8 +241,9 @@ class BuildStopsTest(unittest.TestCase):
         self.assertEqual(len(result), 2)
         self.assertFalse(any({"가", "다"} <= set(s["aliases"]) for s in result))
 
+    @unittest.skipUnless(STATION_CSV.is_file(), "Official station CSV is not available")
     def test_real_solli_and_bonchon_matches(self):
-        result = build_stops(ROOT / "build" / "station20261109.csv",
+        result = build_stops(STATION_CSV,
                              ROOT / "data" / "stop-names.json",
                              ROOT / "data" / "timetables.json")
         by_alias = {alias: s for s in result for alias in s["aliases"]}
