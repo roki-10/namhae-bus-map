@@ -35,6 +35,16 @@ def distance(a, b):
     return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(min(1.0, hav)))
 
 
+def far_candidate_names(
+    candidates: dict[str, list[_Candidate]], threshold_m: float = 1000,
+) -> list[str]:
+    """Return sorted names with a pair of candidates farther apart than the threshold."""
+    return sorted(
+        name for name, points in candidates.items()
+        if any(distance(a.point, b.point) > threshold_m for a, b in combinations(points, 2))
+    )
+
+
 def _clusters(points, threshold):
     """Deterministic complete-link groups; no distant endpoints via chains.
 
@@ -204,7 +214,7 @@ def _build(csv_path, names_path, timetables_path):
         })
         for a, b in combinations(sorted(group), 2):
             merges.append((a, b, distance(located[a], located[b]), canonical))
-    return sorted(stops, key=lambda stop: stop["id"]), sorted(merges)
+    return sorted(stops, key=lambda stop: stop["id"]), sorted(merges), candidates
 
 
 def build_stops(csv_path, names_path, timetables_path) -> list[dict]:
@@ -221,8 +231,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv_path", type=Path, help="Official national bus-stop CSV (CP949)")
     args = parser.parse_args()
-    stops, merges = _build(args.csv_path, ROOT / "data" / "stop-names.json",
-                           ROOT / "data" / "timetables.json")
+    stops, merges, candidates = _build(args.csv_path, ROOT / "data" / "stop-names.json",
+                                       ROOT / "data" / "timetables.json")
     output = ROOT / "data" / "stops.json"
     with output.open("w", encoding="utf-8", newline="\n") as stream:
         json.dump(stops, stream, ensure_ascii=False, indent=2, allow_nan=False)
@@ -240,6 +250,9 @@ def main():
             print(f"  {stop['id']}")
     if all(stop["located"] for stop in stops):
         print("  (none)")
+    print("같은 이름 후보가 1 km 넘게 떨어진 이름:")
+    for name in far_candidate_names(candidates):
+        print(f"  {name}")
 
 
 if __name__ == "__main__":

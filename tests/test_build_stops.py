@@ -15,6 +15,7 @@ SPEC = importlib.util.spec_from_file_location(
 )
 BUILDER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
+_Candidate = BUILDER._Candidate
 build_stops = BUILDER.build_stops
 
 FIELDS = [
@@ -69,6 +70,13 @@ class BuildStopsTest(unittest.TestCase):
         ], ["이전", "표기"], {"표기": ["CSV후보"]})
         stop = next(s for s in result if s["id"] == "표기")
         self.assertEqual((stop["lat"], stop["lng"]), (34.71, 128.00))
+
+    def test_far_candidate_names(self):
+        far_candidate_names = BUILDER.far_candidate_names
+        a = _Candidate((34.7000, 127.9000), True)
+        b = _Candidate((34.7005, 127.9005), True)   # a에서 약 70 m
+        c = _Candidate((34.8000, 127.9000), True)   # a에서 약 11 km
+        self.assertEqual(far_candidate_names({"가": [a, b], "나": [a, c]}), ["나"])
 
     def test_alias(self):
         result = self.build([
