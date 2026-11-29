@@ -5,15 +5,17 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CHROME="${CHROME:-/c/Program Files/Google/Chrome/Application/chrome.exe}"
+PYTHON="${PYTHON:-python}"
 
-python -I "$SCRIPT_DIR/build.py" --ui-test >/dev/null || exit 1
+"$PYTHON" -I "$SCRIPT_DIR/build.py" --ui-test >/dev/null || exit 1
 
 if command -v cygpath >/dev/null 2>&1; then
   WIN_ROOT="$(cygpath -m "$ROOT")"
+  URL="file:///$(printf '%s' "${WIN_ROOT#/}" | sed 's/ /%20/g')/build/ui-test.html"
 else
-  WIN_ROOT="$ROOT"
+  URL="$("$PYTHON" -I -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' \
+    "$ROOT/build/ui-test.html")" || exit 1
 fi
-URL="file:///$(printf '%s' "${WIN_ROOT#/}" | sed 's/ /%20/g')/build/ui-test.html"
 
 PROFILE_DIR="$(mktemp -d)" || exit 1
 trap 'rm -rf "$PROFILE_DIR"' EXIT

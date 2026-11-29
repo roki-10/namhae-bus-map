@@ -161,5 +161,18 @@ class SingleFileBuildTest(unittest.TestCase):
             BUILDER.build(fixture, self.folder / "remaining.html")
 
 
+class PagesWorkflowTest(unittest.TestCase):
+    def test_pages_workflow(self):
+        workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"(?m)^  pull_request:$")
+        self.assertRegex(workflow, r"(?m)^  push:\n    branches:\n      - main$")
+        self.assertIn('python -I -m unittest discover -s tests -p "test_*.py"', workflow)
+        self.assertIn("python -I scripts/build.py", workflow)
+        self.assertRegex(workflow, r"uses: actions/upload-pages-artifact@\S+\n +with:\n +path: site/?\n")
+        self.assertIn("uses: actions/deploy-pages@", workflow)
+        self.assertIn("pages: write", workflow)
+        self.assertIn("id-token: write", workflow)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
