@@ -20,20 +20,14 @@ jobs:
       - run: CHROME=google-chrome bash scripts/run_js_tests.sh
       - run: CHROME=google-chrome bash scripts/run_ui_tests.sh
 
-  deploy:
+  # Build and upload in their own job so the artifact is listed before deploy
+  # starts, and re-running a failed deploy does not upload a second artifact.
+  build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: test
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -43,5 +37,20 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4
