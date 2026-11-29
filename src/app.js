@@ -10,6 +10,14 @@
   var toInput = document.getElementById('to-stop');
   var timeInput = document.getElementById('departure-time');
   var timeEdited = false;
+  var clock = nowInSeoul;
+  var nowPage = document.getElementById('now');
+  var timetablePage = document.getElementById('timetable');
+  var nowTab = document.getElementById('tab-now');
+  var timetableTab = document.getElementById('tab-timetable');
+  var settings = document.getElementById('settings');
+  var fontSizeKey = 'namhae-bus.fontSize';
+  var fontSizes = ['normal', 'large', 'larger', 'largest'];
   var journeyList = document.getElementById('journey-list');
   var status = document.getElementById('result-status');
   var summary = document.getElementById('results-summary');
@@ -82,6 +90,48 @@
     }).formatToParts(new Date());
     return parts.find(function (part) { return part.type === 'hour'; }).value + ':' +
       parts.find(function (part) { return part.type === 'minute'; }).value;
+  }
+
+  function setClock(fn) {
+    clock = fn;
+  }
+
+  function refresh() {
+    if (!timeEdited) timeInput.value = clock();
+    updateResults();
+  }
+
+  function showPage(name) {
+    var isTimetable = name === 'timetable';
+    nowPage.hidden = isTimetable;
+    timetablePage.hidden = !isTimetable;
+    nowTab.removeAttribute('aria-current');
+    timetableTab.removeAttribute('aria-current');
+    (isTimetable ? timetableTab : nowTab).setAttribute('aria-current', 'page');
+    if (!isTimetable) {
+      resizeMap();
+      updateMarkers(resolveInput(fromInput), resolveInput(toInput));
+    }
+  }
+
+  function showPageFromHash() {
+    showPage(window.location.hash.slice(1));
+  }
+
+  function renderFontSize(value) {
+    if (fontSizes.indexOf(value) === -1) value = 'normal';
+    document.documentElement.dataset.fontSize = value;
+    settings.querySelector('input[value="' + value + '"]').checked = true;
+    return value;
+  }
+
+  function applyFontSize(value) {
+    var applied = renderFontSize(value);
+    try {
+      window.localStorage.setItem(fontSizeKey, applied);
+    } catch (error) {
+      // The root retains the selection when storage is unavailable.
+    }
   }
 
   function uniqueJourneys(journeys) {
@@ -177,7 +227,7 @@
   }
 
   function updateMarkers(from, to) {
-    if (!hasValidMapView()) return;
+    if (nowPage.hidden || !hasValidMapView()) return;
     var zoom = map.getZoom();
     var radius = zoom < 12 ? 4 : (zoom < 13 ? 6 : 8);
     var styles = getComputedStyle(document.documentElement);
@@ -286,7 +336,7 @@
       actions.appendChild(button);
     });
     popup.appendChild(actions);
-    var link = element('a', '', 'OpenStreetMap에서 보기');
+    var link = element('a', 'map-popup-link', 'OpenStreetMap에서 보기');
     link.href = 'https://www.openstreetmap.org/?mlat=' + stop.lat + '&mlon=' + stop.lng + '#map=17/' + stop.lat + '/' + stop.lng;
     link.target = '_blank';
     link.rel = 'noopener';
@@ -503,14 +553,19 @@
   });
   document.getElementById('time-now').addEventListener('click', function () {
     timeEdited = false;
-    timeInput.value = nowInSeoul();
-    updateResults();
+    refresh();
   });
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible' && !timeEdited) {
-      timeInput.value = nowInSeoul();
-      updateResults();
-    }
+    if (document.visibilityState === 'visible' && !timeEdited) refresh();
+  });
+  nowTab.addEventListener('click', function () { window.location.hash = '#now'; });
+  timetableTab.addEventListener('click', function () { window.location.hash = '#timetable'; });
+  window.addEventListener('hashchange', showPageFromHash);
+  document.getElementById('open-settings').addEventListener('click', function () {
+    settings.showModal();
+  });
+  settings.addEventListener('change', function (event) {
+    if (event.target.name === 'font-size') applyFontSize(event.target.value);
   });
   document.getElementById('fit-map').addEventListener('click', fitMap);
   locateButton.addEventListener('click', function () {
@@ -524,8 +579,10 @@
       }, locatedStops[0]);
       selectStop(fromInput, nearest);
       notice('location-notice', '가장 가까운 정류장인 ' + nearest.name + '을 출발로 골랐어요.');
-      map.setView([nearest.lat, nearest.lng], 14, { animate: !reducedMotion.matches });
-      markers.get(nearest.id).openPopup();
+      if (!nowPage.hidden && hasValidMapView()) {
+        map.setView([nearest.lat, nearest.lng], 14, { animate: !reducedMotion.matches });
+        markers.get(nearest.id).openPopup();
+      }
     }, function () {
       locateButton.disabled = false;
       locateButton.hidden = true;
@@ -535,9 +592,19 @@
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
     updateMarkers(resolveInput(fromInput), resolveInput(toInput));
   });
-  timeInput.value = nowInSeoul();
+  var savedFontSize;
+  try {
+    savedFontSize = window.localStorage.getItem(fontSizeKey);
+  } catch (error) {
+    // Start at the default when storage is unavailable.
+  }
+  renderFontSize(savedFontSize);
+  showPageFromHash();
   // Render the planner independently so a blocked CDN cannot prevent a search.
-  updateResults();
+  refresh();
+  if (inViewer || !navigator.geolocation) {
+    notice('location-notice', '내 위치를 사용할 수 없어요. 출발 정류장을 이름으로 골라 주세요.');
+  }
   try {
     initMap();
     updateMarkers(resolveInput(fromInput), resolveInput(toInput));
@@ -547,4 +614,10 @@
     notice('map-notice', '지도를 표시하지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
     console.error('Map initialization failed:', error);
   }
+  window.NamhaeBus.app = {
+    showPage: showPage,
+    applyFontSize: applyFontSize,
+    setClock: setClock,
+    refresh: refresh
+  };
 })();

@@ -1,7 +1,6 @@
 <title>남해 버스 지도</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
-  /* Phone: map above planner. Desktop: 380px planner beside a full-height map. */
   :root {
     --bg: #f3f7f8;
     --surface: #ffffff;
@@ -11,8 +10,13 @@
     --accent: #006b78;
     --font-ui: 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
     --font-time: 'Noto Sans KR', system-ui, sans-serif;
+    --target: max(48px, 2.65rem);
+    font-size: 17px;
     color-scheme: light;
   }
+  :root[data-font-size="large"] { font-size: 20px; }
+  :root[data-font-size="larger"] { font-size: 24px; }
+  :root[data-font-size="largest"] { font-size: 28px; }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #16292f; --surface: #20373e; --fg: #edf5f5;
@@ -26,81 +30,107 @@
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
-  body { background: var(--bg); color: var(--fg); font: 14px/1.6 var(--font-ui); }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.55 var(--font-ui); overflow-wrap: anywhere; }
   [hidden] { display: none !important; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   ::selection { background: var(--accent); color: var(--surface); }
   :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   a { color: var(--accent); text-underline-offset: 3px; }
   button, input { font: inherit; color: inherit; }
-  button { min-height: 44px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 8px 12px; cursor: pointer; }
+  button { min-width: 0; min-height: var(--target); border: 1px solid var(--line); border-radius: .35rem; background: var(--surface); padding: .35em .6em; cursor: pointer; }
   button:hover { border-color: var(--accent); }
   button:disabled { color: var(--muted); cursor: wait; }
-  input { width: 100%; min-width: 0; min-height: 46px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); caret-color: var(--accent); }
+  .field input { width: 100%; min-width: 0; min-height: var(--target); padding: .35em .55em; border: 1px solid var(--muted); border-radius: .35rem; background: var(--surface); caret-color: var(--accent); }
   input::placeholder { color: var(--muted); opacity: 1; }
-  h1, h2, p { margin: 0; }
-  h1 { font-size: 23px; letter-spacing: -0.025em; }
-  h2 { font-size: 17px; letter-spacing: -0.02em; }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: 1.35rem; letter-spacing: -0.025em; }
+  h2 { font-size: 1.1rem; letter-spacing: -0.02em; }
+  h3 { font-size: 1rem; }
   ol, ul { margin: 0; padding: 0; list-style: none; }
-  .app { height: 100%; min-width: 0; display: grid; grid-template-rows: 45% minmax(0, 1fr); }
-  .map-area { position: relative; min-width: 0; min-height: 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .app {
+    width: min(100%, 60rem);
+    margin-inline: auto;
+    padding-inline: max(.7rem, env(safe-area-inset-left, 0px)) max(.7rem, env(safe-area-inset-right, 0px));
+    padding-block: max(.65rem, env(safe-area-inset-top, 0px)) max(1.4rem, env(safe-area-inset-bottom, 0px));
+  }
+  .heading-row { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+  .icon-button { min-width: var(--target); font-size: 1.15rem; }
+  #locate-me { width: 100%; margin-top: .65rem; }
+  #locate-me, .page-tabs [aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 700; }
+  #locate-me:hover:not(:disabled), .page-tabs [aria-current="page"]:hover { text-decoration: underline; }
+  .map-area { position: relative; isolation: isolate; min-width: 0; height: clamp(13rem, 48vh, 24rem); border: 1px solid var(--line); }
   #map { width: 100%; height: 100%; background: var(--bg); }
-  .map-caption { position: absolute; z-index: 800; top: 12px; left: 12px; right: 64px; width: fit-content; max-width: calc(100% - 76px); padding: 5px 9px; background: var(--surface); color: var(--muted); border-radius: 4px; font-size: 12px; pointer-events: none; }
-  .map-tools { position: absolute; z-index: 800; bottom: 25px; right: 12px; display: grid; gap: 6px; }
-  .panel { min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-color: var(--line) var(--bg); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px max(24px, env(safe-area-inset-bottom, 0px)); }
-  .subtitle, .muted, .estimated { color: var(--muted); }
-  .subtitle { margin-top: 3px; font-size: 13px; }
-  .planner { margin-top: 20px; }
-  .stop-fields { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); gap: 8px; align-items: end; }
-  .field { min-width: 0; display: grid; gap: 4px; }
-  .field label { font-size: 12px; font-weight: 700; color: var(--muted); }
-  #from-field { grid-column: 1; grid-row: 1; }
-  #to-field { grid-column: 3; grid-row: 1; }
-  #swap-stops { grid-column: 2; grid-row: 1; font-size: 23px; padding-inline: 8px; height: 46px; }
-  .time-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; margin-top: 12px; }
+  .map-caption { position: absolute; z-index: 800; top: .65rem; left: .65rem; max-width: calc(100% - var(--target) - 1.95rem); padding: .25em .5em; background: var(--surface); color: var(--muted); border-radius: .25rem; font-size: .8rem; pointer-events: none; }
+  .map-tools { position: absolute; z-index: 800; bottom: 1.65rem; right: .65rem; }
+  .muted, .estimated { color: var(--muted); }
+  .planner { margin-top: .65rem; }
+  .stop-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: end; }
+  .field { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .2rem; }
+  .field label { font-size: .85rem; font-weight: 700; color: var(--muted); }
+  #from-field { grid-column: 1 / -1; }
+  #to-field { grid-column: 1; grid-row: 2; }
+  #swap-stops { grid-column: 2; grid-row: 2; }
+  .time-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: end; margin-top: .4rem; }
+  .page-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin-block: .85rem 1.15rem; }
   #departure-time, .time { font-family: var(--font-time); font-variant-numeric: tabular-nums; }
-  .notice { margin-top: 10px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-  .results { margin-top: 26px; }
-  .results-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  #result-count { color: var(--muted); font-size: 12px; }
-  #result-status { margin-top: 10px; }
-  .journey { padding-block: 14px; border-bottom: 1px solid var(--line); }
-  .journey-times { font-size: 21px; font-weight: 700; letter-spacing: -0.02em; }
-  .journey-route { margin-top: 3px; overflow-wrap: anywhere; }
-  .journey-duration { color: var(--muted); font-size: 12px; margin-top: 2px; }
-  .journey-notes { margin-top: 7px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-  .journey-notes li + li { margin-top: 5px; }
-  .last-buses { margin-top: 20px; display: grid; gap: 12px; }
-  .last-outbound { background: var(--surface); border: 1px solid var(--accent); border-radius: 6px; padding: 12px; }
-  .last-return { padding-inline: 1px; }
-  .last-buses h2 { font-size: 14px; margin-bottom: 6px; }
-  .last-buses .journey { border: 0; padding-block: 4px; }
-  .last-buses .journey-times, #tomorrow-first .journey-times { font-size: 18px; }
-  .early-warning { color: var(--accent); font-size: 12px; font-weight: 700; margin-top: 4px; }
-  .direct-label { font-size: 12px; font-weight: 700; margin-top: 10px; }
-  #tomorrow-first { margin-top: 14px; }
-  .sources { margin-top: 28px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
-  .sources h2 { font-size: 12px; margin-bottom: 6px; }
-  .sources p, .sources ul { margin-top: 9px; }
-  .sources li + li { margin-top: 6px; }
+  .notice { margin-top: .5rem; color: var(--muted); font-size: .85rem; }
+  .now-content { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 1rem; }
+  .results-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .4rem; }
+  #result-count { color: var(--muted); font-size: .8rem; }
+  #result-status { margin-top: .5rem; }
+  .journey { padding-block: .7rem; border-bottom: 1px solid var(--line); }
+  .journey-times { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; }
+  .journey-times span { display: inline-block; }
+  .journey-route { margin-top: .15rem; }
+  .journey-duration { color: var(--muted); font-size: .85rem; margin-top: .1rem; }
+  .journey-notes { margin-top: .35rem; font-size: .85rem; color: var(--muted); }
+  .journey-notes li + li { margin-top: .25rem; }
+  .last-buses { margin-top: 1rem; display: grid; gap: .65rem; }
+  .last-outbound { background: var(--surface); border: 1px solid var(--accent); border-radius: .35rem; padding: .65rem; }
+  .last-buses h2 { margin-bottom: .3rem; }
+  .last-buses .journey { border: 0; padding-block: .2rem; }
+  .last-buses .journey-times, #tomorrow-first .journey-times { font-size: 1.1rem; }
+  .early-warning { color: var(--accent); font-size: .85rem; font-weight: 700; margin-top: .2rem; }
+  .direct-label { font-size: .85rem; font-weight: 700; margin-top: .5rem; }
+  #tomorrow-first { margin-top: .7rem; }
+  .sources { margin-top: 1.4rem; padding-top: .8rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; }
+  .sources p, .sources ul { margin-top: .45rem; }
+  #all-notes li + li { margin-top: .3rem; }
+  #source-list a, .map-popup-link { display: inline-flex; align-items: center; min-height: var(--target); }
   .phone { user-select: text; white-space: nowrap; }
-  .popup-name { font-size: 16px; }
-  .popup-lines { color: var(--muted); font-size: 12px; margin-block: 4px 10px; }
-  .popup-actions { display: flex; gap: 6px; margin-bottom: 10px; }
-  .place-label { color: var(--muted); font: 500 11px/22px var(--font-ui); text-align: center; white-space: nowrap; pointer-events: none !important; }
-  .place-label span { background: var(--bg); padding: 1px 4px; border-radius: 3px; pointer-events: none; }
+  #settings {
+    width: min(24rem, calc(100% - 1rem)); max-height: calc(100% - 1rem);
+    padding: .75rem; color: var(--fg); background: var(--surface);
+    border: 1px solid var(--line); border-radius: .5rem;
+  }
+  #settings::backdrop { background: rgb(0 0 0 / .5); }
+  .font-sizes { min-inline-size: 0; margin: .55rem 0; padding: .25rem 0 0; border: 0; }
+  .font-sizes legend { padding: 0; font-weight: 700; }
+  .font-sizes label { display: flex; align-items: center; gap: .45em; min-height: var(--target); cursor: pointer; }
+  .font-sizes input { width: 1em; height: 1em; margin: 0; accent-color: var(--accent); }
+  .font-preview { padding: .5rem; background: var(--bg); border-radius: .35rem; }
+  .font-preview h3 { color: var(--muted); font-size: .85rem; margin-bottom: .15rem; }
+  .popup-name { font-size: 1rem; }
+  .popup-lines { color: var(--muted); font-size: .8rem; margin-block: .2rem .5rem; }
+  .popup-actions { display: flex; flex-wrap: wrap; gap: .3rem; }
+  .place-label { color: var(--muted); font: 500 .7rem/1.4 var(--font-ui); text-align: center; white-space: nowrap; pointer-events: none !important; }
+  .place-label span { background: var(--bg); padding: .05em .25em; border-radius: .2rem; pointer-events: none; }
+  @media (min-width: 720px) {
+    .stop-fields { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+    #from-field { grid-column: 1; }
+    #swap-stops { grid-column: 2; grid-row: 1; }
+    #to-field { grid-column: 3; grid-row: 1; }
+    .time-row { width: min(100%, 17rem); }
+  }
   @media (min-width: 900px) {
-    .app { grid-template-rows: minmax(0, 1fr); grid-template-columns: 380px minmax(0, 1fr); }
-    .panel { grid-row: 1; grid-column: 1; padding-block-start: 28px; }
-    .map-area { grid-row: 1; grid-column: 2; border-bottom: 0; border-left: 1px solid var(--line); }
+    .now-content { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
   }
 
   /* Leaflet 1.9.4 essentials, inlined for the Artifact stylesheet policy. */
-  .leaflet-container { overflow: hidden; position: relative; outline-offset: -3px; -webkit-tap-highlight-color: var(--line); font: 13px/1.5 var(--font-ui); touch-action: none; }
+  .leaflet-container { overflow: hidden; position: relative; outline-offset: -3px; -webkit-tap-highlight-color: var(--line); font: .8rem/1.5 var(--font-ui); touch-action: none; }
   .leaflet-pane, .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-tile-container, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-zoom-box, .leaflet-image-layer, .leaflet-layer { position: absolute; left: 0; top: 0; }
   .leaflet-container img.leaflet-tile { max-width: none !important; max-height: none !important; width: 256px; padding: 0; }
   .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow { user-select: none; -webkit-user-drag: none; }
@@ -134,56 +164,67 @@
   .leaflet-left .leaflet-control { margin-left: 12px; }
   .leaflet-right .leaflet-control { margin-right: 12px; }
   .leaflet-bar { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface); }
-  .leaflet-bar a { display: block; width: 42px; height: 42px; line-height: 42px; text-align: center; background: var(--surface); color: var(--fg); text-decoration: none; font-size: 24px; }
+  .leaflet-bar a { display: grid; place-items: center; width: var(--target); height: var(--target); background: var(--surface); color: var(--fg); text-decoration: none; font-size: 1.35rem; }
   .leaflet-bar a + a { border-top: 1px solid var(--line); }
   .leaflet-bar a:hover { background: var(--bg); }
   .leaflet-bar a.leaflet-disabled { color: var(--muted); cursor: default; }
-  .leaflet-container .leaflet-control-attribution { margin: 0; padding: 2px 6px; background: var(--surface); color: var(--muted); font-size: 10px; max-width: 100%; }
+  .leaflet-container .leaflet-control-attribution { margin: 0; padding: .1em .35em; background: var(--surface); color: var(--muted); font-size: .65rem; max-width: 100%; }
   .leaflet-popup { position: absolute; text-align: center; margin-bottom: 20px; }
   .leaflet-popup-content-wrapper { padding: 1px; text-align: left; border-radius: 8px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
-  .leaflet-popup-content { margin: 16px 24px 16px 16px; min-width: 190px; max-width: 250px; overflow-wrap: anywhere; }
-  .leaflet-container a.leaflet-popup-close-button { position: absolute; top: 0; right: 0; width: 30px; height: 30px; font-size: 22px; color: var(--muted); text-align: center; text-decoration: none; }
+  .leaflet-popup-content { margin: 1rem; margin-inline-end: var(--target); max-width: min(13rem, calc(100vw - var(--target) - 3rem)); overflow-wrap: anywhere; }
+  .leaflet-container a.leaflet-popup-close-button { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: var(--target); height: var(--target); font-size: 1.2rem; color: var(--muted); text-decoration: none; }
   .leaflet-popup-tip-container { width: 40px; height: 20px; position: absolute; left: 50%; margin-top: -1px; margin-left: -20px; overflow: hidden; pointer-events: none; }
   .leaflet-popup-tip { width: 17px; height: 17px; padding: 1px; margin: -10px auto 0; transform: rotate(45deg); background: var(--surface); border: 1px solid var(--line); }
-  .leaflet-tooltip { position: absolute; padding: 3px 7px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; font-size: 12px; pointer-events: none; user-select: none; }
+  .leaflet-tooltip { position: absolute; padding: .2em .5em; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: .25rem; max-width: 12rem; font-size: .8rem; pointer-events: none; user-select: none; }
   .leaflet-div-icon { background: var(--surface); border: 1px solid var(--line); }
   .leaflet-container .leaflet-control-attribution a { color: var(--accent); }
 </style>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet">
 <main id="bus-app" class="app" lang="ko">
-  <section class="map-area" aria-label="버스 노선 지도">
-    <div id="map" role="region" aria-label="정류장을 눌러 출발과 도착을 고르는 지도"></div>
-    <p id="map-caption" class="map-caption">정류장을 눌러 출발·도착 선택</p>
-    <div class="map-tools">
-      <button id="locate-me" type="button" hidden>📍 내 위치</button>
-      <button id="fit-map" type="button">전체 노선</button>
+  <header id="common">
+    <div class="heading-row">
+      <h1>남해 버스</h1>
+      <button id="open-settings" class="icon-button" type="button" aria-label="설정" aria-haspopup="dialog" aria-controls="settings">⚙</button>
     </div>
-  </section>
-  <section id="planner-panel" class="panel" aria-label="버스 경로 찾기">
-    <header><h1>남해 버스 지도</h1><p class="subtitle">상주·미조선과 창선선 · 한 번까지 갈아타기</p></header>
-    <form id="planner" class="planner">
+    <button id="locate-me" type="button" hidden>📍 내 위치에서 출발</button>
+    <form id="planner" class="planner" aria-label="버스 경로 찾기">
       <div class="stop-fields">
         <div id="from-field" class="field"><label for="from-stop">출발 정류장</label><input id="from-stop" list="stop-options" value="남해공용터미널" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done"></div>
-        <button id="swap-stops" type="button" aria-label="출발과 도착 바꾸기">⇅</button>
         <div id="to-field" class="field"><label for="to-stop">도착 정류장</label><input id="to-stop" list="stop-options" value="상주" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done"></div>
+        <button id="swap-stops" class="icon-button" type="button" aria-label="출발과 도착 바꾸기">⇅</button>
       </div>
       <datalist id="stop-options"></datalist>
       <div class="time-row"><div class="field"><label for="departure-time">출발 시각 · 한국 시간</label><input id="departure-time" type="time" required></div><button id="time-now" type="button">지금</button></div>
       <p id="selection-notice" class="notice" hidden></p>
       <p id="location-notice" class="notice" role="status" hidden></p>
-      <p id="map-notice" class="notice" role="status" hidden></p>
     </form>
-    <section id="results" class="results" aria-labelledby="results-title">
-      <p id="results-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
-      <div class="results-heading"><h2 id="results-title">탈 수 있는 버스</h2><span id="result-count"></span></div>
-      <p id="result-status" hidden></p>
-      <ol id="journey-list"></ol>
-      <div id="tomorrow-first" hidden></div>
-      <div id="last-buses" class="last-buses" hidden>
-        <section id="last-outbound" class="last-outbound" aria-label="오늘 마지막 버스"></section>
-        <section id="last-return" class="last-return" aria-label="돌아오는 막차"></section>
+  </header>
+  <nav id="page-tabs" class="page-tabs" aria-label="페이지 선택">
+    <button id="tab-now" type="button" aria-controls="now" aria-current="page">지금 버스</button>
+    <button id="tab-timetable" type="button" aria-controls="timetable">전체 시간표</button>
+  </nav>
+  <section id="now" aria-labelledby="tab-now">
+    <div class="now-content">
+      <section id="results" aria-labelledby="results-title">
+        <p id="results-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
+        <div class="results-heading"><h2 id="results-title">탈 수 있는 버스</h2><span id="result-count"></span></div>
+        <p id="result-status" hidden></p>
+        <ol id="journey-list"></ol>
+        <div id="tomorrow-first" hidden></div>
+      </section>
+      <div>
+        <section class="map-area" aria-label="버스 노선 지도">
+          <div id="map" role="region" aria-label="정류장을 눌러 출발과 도착을 고르는 지도"></div>
+          <p id="map-caption" class="map-caption">정류장을 눌러 출발·도착 선택</p>
+          <div class="map-tools"><button id="fit-map" type="button">전체 노선</button></div>
+        </section>
+        <p id="map-notice" class="notice" role="status" hidden></p>
       </div>
-    </section>
+    </div>
+    <div id="last-buses" class="last-buses" hidden>
+      <section id="last-outbound" class="last-outbound" aria-label="오늘 마지막 버스"></section>
+      <section id="last-return" aria-label="돌아오는 막차"></section>
+    </div>
     <footer class="sources"><h2>시간표와 안내</h2><ul id="source-list"></ul>
       <p>계절별로 시간이 바뀔 수 있어요 · 문의 <span id="contact" class="phone"></span></p>
       <p>국토교통부 전국 버스정류장 위치정보 (2026-11-09)</p>
@@ -192,6 +233,26 @@
       <p id="osm-attribution" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
     </footer>
   </section>
+  <section id="timetable" aria-labelledby="tab-timetable" hidden></section>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog">
+      <div class="heading-row">
+        <h2 id="settings-title">설정</h2>
+        <button id="close-settings" class="icon-button" type="submit" aria-label="설정 닫기">✕</button>
+      </div>
+      <fieldset class="font-sizes">
+        <legend>글자 크기</legend>
+        <label><input type="radio" name="font-size" value="normal" checked> 보통</label>
+        <label><input type="radio" name="font-size" value="large"> 크게</label>
+        <label><input type="radio" name="font-size" value="larger"> 더 크게</label>
+        <label><input type="radio" name="font-size" value="largest"> 아주 크게</label>
+      </fieldset>
+      <div class="font-preview">
+        <h3>미리 보기</h3>
+        <p>12분 남음 · 16:45 출발</p>
+      </div>
+    </form>
+  </dialog>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script>/*DATA*/</script>
