@@ -306,6 +306,24 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:43")), 1)
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:40")), 0)
 
+    def test_yeonjuk_stops_for_101_1235_and_406_0650(self):
+        with self.subTest(pattern="101-loop-1235"):
+            pattern = self.patterns["101-loop-1235"]
+            trips = [t for t in self.trips if t["pattern"] == "101-loop-1235"]
+            self.assertEqual(len(trips), 1)
+            self.assertEqual(time_at(trips[0], pattern, "연죽마을앞"), "12:44")
+            self.assertNotIn("연죽", pattern["stops"])
+
+        with self.subTest(pattern="406-in-0650"):
+            self.assertIn("406-in-0650", self.patterns)
+            pattern = self.patterns["406-in-0650"]
+            self.assertEqual(pattern["stops"], self.patterns["406-in"]["stops"])
+            trips = [t for t in self.trips if t["pattern"] == "406-in-0650"]
+            self.assertEqual(len(trips), 1)
+            self.assertEqual(time_at(trips[0], pattern, "가천다랭이"), "06:50")
+            self.assertEqual(time_at(trips[0], pattern, "연죽"), "07:27")
+            self.assertEqual(time_at(trips[0], pattern, "남해공용터미널"), "07:43")
+
     def test_meta(self):
         meta = self.data["meta"]
         self.assertEqual(meta["contact"], "남흥여객 055-863-3506")
