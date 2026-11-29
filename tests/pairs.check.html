@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>정류장 쌍 전수 점검</title>
+</head>
+<body>
+<pre id="result">전수 점검 실행 전</pre>
+<script src="../src/engine.js"></script>
+<script src="../build/data.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  function checkPairs(engine, data) {
+    var stops = data.stops;
+    var index = engine.buildIndex(data.timetables, stops);
+    var options = { limit: Infinity, dedupe: 'boarding' };
+    var pairs = 0;
+    var overallBeforeDirect = 0;
+    var lastNotLatest = 0;
+    var firstNotEarliest = 0;
+    var dayListUnsorted = 0;
+    var dayMissing = 0;
+    var unreachable = 0;
+    var examples = [];
+
+    function departureMinute(journey) {
+      return engine.displayDep(journey.dep).min;
+    }
+
+    stops.forEach(function (from) {
+      stops.forEach(function (to) {
+        if (from.id === to.id) return;
+        pairs++;
+
+        var journeys = engine.findJourneys(index, from.id, to.id, 0, options);
+        if (journeys.length === 0) {
+          unreachable++;
+          if (examples.length < 10) examples.push(from.name + ' → ' + to.name);
+        }
+
+        var last = engine.lastJourneys(index, from.id, to.id);
+        var lastDeparture = last.overall ? departureMinute(last.overall) : -Infinity;
+        if (last.direct && lastDeparture < departureMinute(last.direct)) overallBeforeDirect++;
+        if (journeys.some(function (journey) { return departureMinute(journey) > lastDeparture; })) {
+          lastNotLatest++;
+        }
+
+        var first = engine.firstJourney(index, from.id, to.id);
+        var firstArrival = first ? first.arr.min : Infinity;
+        if (journeys.some(function (journey) { return journey.arr.min < firstArrival; })) {
+          firstNotEarliest++;
+        }
+
+        var day = engine.dayJourneys(index, from.id, to.id);
+        engine.pruneJourneys(index, journeys).forEach(function (expected) {
+          if (!day.some(function (actual) {
+            return actual.legs.length === expected.legs.length && actual.legs.every(function (leg, i) {
+              return leg.from === expected.legs[i].from && leg.to === expected.legs[i].to;
+            });
+          })) dayMissing++;
+        });
+        if (day.some(function (journey, i) {
+          return i > 0 && departureMinute(journey) < departureMinute(day[i - 1]);
+        })) {
+          dayListUnsorted++;
+        }
+      });
+    });
+
+    var mismatch = overallBeforeDirect + lastNotLatest + firstNotEarliest + dayListUnsorted + dayMissing;
+    var summary = 'PAIRS ' + pairs + ' CONNECTED ' + (pairs - unreachable) +
+      ' UNREACHABLE ' + unreachable + ' MISMATCH ' + mismatch;
+    return [summary].concat(examples).join('\n');
+  }
+
+  var result = document.getElementById('result');
+  try {
+    result.textContent = checkPairs(window.NamhaeBus.engine, window.NAMHAE_DATA);
+  } catch (err) {
+    result.textContent = '전수 점검 실패 · ' + err.message;
+  }
+})();
+</script>
+</body>
+</html>

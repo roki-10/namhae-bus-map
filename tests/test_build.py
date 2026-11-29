@@ -24,6 +24,7 @@ class PageParser(HTMLParser):
         self.stylesheets = []
         self.script_count = 0
         self.ids = []
+        self.iframes = []
 
     def handle_decl(self, decl):
         self.declarations.append(decl.lower())
@@ -39,6 +40,8 @@ class PageParser(HTMLParser):
                 self.scripts.append(attrs["src"])
         if tag == "link" and "stylesheet" in attrs.get("rel", "").split():
             self.stylesheets.append(attrs.get("href", ""))
+        if tag == "iframe":
+            self.iframes.append(attrs)
 
 
 class SingleFileBuildTest(unittest.TestCase):
@@ -92,6 +95,39 @@ class SingleFileBuildTest(unittest.TestCase):
         self.assertEqual(raw.decode("utf-8"), preview)
         self.assertNotIn(b"\r", raw)
 
+    def test_site_is_full_document(self):
+        site_path = self.folder / "site" / "index.html"
+        site = BUILDER.build_site(ROOT, site_path)
+        self.assertEqual(site_path.read_bytes(), site.encode("utf-8"))
+        self.assertTrue(site.startswith("<!doctype html>"))
+        self.assertRegex(site, r'^<!doctype html>\s*<html lang="ko">\s*<head>')
+        head, body = site.split("</head>", 1)
+        self.assertTrue(body.lstrip().startswith("<body>"))
+        self.assertEqual(head.count("<title>"), 1)
+        self.assertIn("<title>남해 버스 지도</title>", head)
+        self.assertIn('<meta charset="utf-8">', head)
+        self.assertIn('<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">', head)
+        self.assertIn('<meta name="claude:viewport-fit-sides" content="cover">', head)
+        self.assertNotIn("<title", body)
+        self.assertNotIn("claude:viewport-fit-sides", body)
+
+    def test_ui_test_hosts_the_site_in_a_360px_iframe(self):
+        wrapper_path = self.folder / "build" / "ui-test.html"
+        wrapper = BUILDER.build_ui_test(ROOT, wrapper_path)
+        self.assertEqual(wrapper_path.read_bytes(), wrapper.encode("utf-8"))
+
+        page = PageParser()
+        page.feed(wrapper)
+        self.assertIn("ui-result", page.ids)
+        self.assertEqual(len(page.iframes), 1)
+        frame = page.iframes[0]
+        self.assertEqual((frame.get("width"), frame.get("height")), ("360", "800"))
+        app = wrapper_path.with_name(frame["src"]).read_text(encoding="utf-8")
+        site = BUILDER.build_site(ROOT, self.folder / "site" / "index.html")
+        prefix, suffix = site.rsplit("</body>", 1)
+        checks = (ROOT / "tests" / "ui.checks.js").read_text(encoding="utf-8")
+        self.assertEqual(app, prefix + '<script>\n' + checks.replace("</", "<\\/") + '</script>\n</body>' + suffix)
+
     def fixture_repo(self):
         fixture = self.folder / "fixture"
         for name in ("src", "scripts", "data"):
@@ -123,6 +159,27 @@ class SingleFileBuildTest(unittest.TestCase):
         (fixture / "src/app.js").write_text("/*DATA*/", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Unreplaced placeholder"):
             BUILDER.build(fixture, self.folder / "remaining.html")
+
+
+class PagesWorkflowTest(unittest.TestCase):
+    def test_pages_workflow(self):
+        workflow = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+        self.assertRegex(workflow, r"(?m)^  pull_request:$")
+        self.assertRegex(workflow, r"(?m)^  push:\n    branches:\n      - main$")
+        self.assertIn('python -I -m unittest discover -s tests -p "test_*.py"', workflow)
+        self.assertIn("python -I scripts/build.py", workflow)
+        self.assertRegex(workflow, r"uses: actions/upload-pages-artifact@\S+\n +with:\n +path: site/?\n")
+        self.assertIn("uses: actions/deploy-pages@", workflow)
+        self.assertIn("pages: write", workflow)
+        self.assertIn("id-token: write", workflow)
+        deploy = workflow.split("\n  deploy:\n", 1)[1]
+        self.assertRegex(
+            deploy, r"(?m)^    if: github\.event_name == 'push' && github\.ref == 'refs/heads/main'$"
+        )
+        self.assertRegex(deploy, r"(?m)^    needs: test$")
+        self.assertRegex(
+            deploy, r"(?m)^    concurrency:\n      group: pages\n      cancel-in-progress: false$"
+        )
 
 
 if __name__ == "__main__":

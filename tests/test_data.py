@@ -9,6 +9,7 @@ current directory is not on sys.path, so the dotted name cannot be imported.)
 """
 
 import json
+import math
 import re
 import unittest
 from pathlib import Path
@@ -17,10 +18,28 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT / "data" / "timetables.json"
 
 TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
-PATTERN_ID_RE = re.compile(r"^(\d{3})-(out|in|loop)(?:-(\d{4}))?$")
+PATTERN_ID_RE = re.compile(r"^(\d{3}(?:-\d)?)-(out|in|loop)(?:-(\d{4}))?$")
+MAX_NEIGHBOR_KM = 8.0  # 지금 데이터의 최댓값 6.84 km(194번 수산→단항마을)에 여유를 둔 값
 EXPECTED_ROUTES = {
     "500", "501", "502", "503", "504",
     "701", "040", "802", "803", "804", "805", "806", "194", "801",
+    "060", "401", "402", "403", "404", "405", "406", "407", "408",
+    "101", "102", "050", "201-1", "201-2", "202", "203", "204",
+    "030", "601", "602", "603", "700",
+    "301", "302", "303", "304", "305", "306",
+}
+LINE_PINS = {
+    "설천선": [("304", "06:10", "06:35"), ("302", "20:00", "20:31"), ("304", "06:40", "07:04"),
+              ("302", "20:40", "21:12"), ("306", "11:00", "11:41"), ("306", "11:41", "12:24")],
+    "남면선": [("408", "06:20", "06:56"), ("402", "20:15", "21:05"), ("406", "06:50", "07:43"),
+              ("408", "20:40", "21:10"), ("060", "06:45", "07:21"), ("407", "19:05", "20:01")],
+    "서면선": [("101", "06:40", "07:37"), ("101", "20:00", "20:44"),
+              ("102", "08:10", "08:55"), ("102", "18:25", "19:10")],
+    "고현선": [("201-2", "07:10", "07:42"), ("201-1", "17:00", "17:32"), ("050", "18:30", "19:03"),
+              ("203", "07:05", "07:25"), ("204", "19:05", "19:25"),
+              ("203", "07:30", "07:50"), ("204", "19:30", "19:49")],
+    "은점·미조선": [("602", "06:35", "07:39"), ("601", "20:10", "21:00"), ("602", "06:20", "07:34"),
+                  ("601", "19:00", "19:51"), ("700", "05:10", "05:32"), ("700", "12:47", "13:11")],
 }
 
 
@@ -34,12 +53,27 @@ def to_min(hhmm):
     return int(h) * 60 + int(m)
 
 
+def printed_span(trip):
+    printed = [t for t in trip["times"] if t is not None]
+    return printed[0], printed[-1]
+
+
 def time_at(trip, pattern, stop):
     """Printed time of the first visit to `stop` on `trip`, or None."""
     for name, t in zip(pattern["stops"], trip["times"]):
         if name == stop and t is not None:
             return t
     return None
+
+
+def km(a, b):
+    """Haversine distance between two located stops in kilometers."""
+    lat_a, lng_a = math.radians(a["lat"]), math.radians(a["lng"])
+    lat_b, lng_b = math.radians(b["lat"]), math.radians(b["lng"])
+    hav = (math.sin((lat_b - lat_a) / 2) ** 2
+           + math.cos(lat_a) * math.cos(lat_b)
+           * math.sin((lng_b - lng_a) / 2) ** 2)
+    return 2 * 6371 * math.asin(math.sqrt(min(1.0, hav)))
 
 
 class TimetableDataTest(unittest.TestCase):
@@ -77,6 +111,50 @@ class TimetableDataTest(unittest.TestCase):
             with self.subTest(trip=i):
                 self.assertIsNotNone(trip["times"][0], self.trip_label(i, trip))
                 self.assertIsNotNone(trip["times"][-1], self.trip_label(i, trip))
+
+    def test_gojan_visits_have_printed_times(self):
+        for i, trip in enumerate(self.trips):
+            stops = self.patterns[trip["pattern"]]["stops"]
+            for visit, stop in enumerate(stops):
+                if stop == "고잔":
+                    with self.subTest(trip=i, visit=visit):
+                        self.assertIsNotNone(trip["times"][visit], self.trip_label(i, trip))
+
+    def test_consecutive_located_stops_are_close(self):
+        stops = json.loads((ROOT / "data" / "stops.json").read_text(encoding="utf-8"))
+        by_alias = {alias: stop for stop in stops for alias in stop["aliases"]}
+        for pid, pattern in self.patterns.items():
+            previous = None
+            for name in pattern["stops"]:
+                stop = by_alias[name]
+                if not stop["located"]:
+                    continue
+                if previous is not None and previous is not stop:
+                    with self.subTest(pattern=pid, a=previous["id"], b=stop["id"]):
+                        self.assertLessEqual(km(previous, stop), MAX_NEIGHBOR_KM)
+                previous = stop
+
+    def test_no_shared_printed_times(self):
+        # 두 운행 사이에 겹칠 수 있는 시각은 같은 정류장의 도착·출발 시각뿐이다.
+        seen = {}
+        for trip_index, trip in enumerate(self.trips):
+            pattern = self.patterns[trip["pattern"]]
+            printed = [(name, time) for name, time in zip(pattern["stops"], trip["times"])
+                       if time is not None]
+            last = len(printed) - 1
+            for index, (name, time) in enumerate(printed):
+                key = (pattern["route"], name, time)
+                seen.setdefault(key, []).append((trip_index, index == 0, index == last))
+        for key, visits in seen.items():
+            if len({trip_index for trip_index, _, _ in visits}) == 1:
+                continue
+            with self.subTest(key=key):
+                self.assertEqual(len(visits), 2, visits)
+                (_, first_starts, first_ends), (_, second_starts, second_ends) = visits
+                self.assertTrue(
+                    (first_ends and second_starts) or (first_starts and second_ends),
+                    visits,
+                )
 
     def test_known_rows(self):
         def trips_of(pattern_prefix):
@@ -175,7 +253,7 @@ class TimetableDataTest(unittest.TestCase):
 
     def test_805_pairs_merge_at_jangpo(self):
         outbound = ["수산", "대산골", "부윤2리", "장포"]
-        inbound = ["장포", "대곡", "적량", "연곡마을앞", "연곡", "오용", "부윤1리",
+        inbound = ["장포", "대곡(창선)", "적량", "연곡마을앞", "연곡", "오용", "부윤1리",
                    "수산", "당저1리", "당저2리", "지족"]
         expected = {
             "805-loop": (outbound + inbound[1:], [
@@ -213,12 +291,29 @@ class TimetableDataTest(unittest.TestCase):
                 self.assertTrue(n["pattern"] is None or n["pattern"] in self.patterns, n)
                 self.assertTrue(n["stop"] is None or n["stop"] in all_stops, n)
 
+    def test_306_out_warns_about_short_wangji_noryang_timing(self):
+        self.assertTrue(any(
+            note["pattern"] == "306-out" and note["stop"] is None
+            and "왕지" in note["text"] and "노량" in note["text"]
+            for note in self.data["meta"]["notes"]
+        ))
+
     def test_route_set(self):
         routes = {p["route"] for p in self.patterns.values()}
         self.assertEqual(routes, EXPECTED_ROUTES)
 
+    def test_line_pins(self):
+        for line, pins in LINE_PINS.items():
+            for route, first, last in pins:
+                with self.subTest(line=line, route=route, first=first):
+                    found = [t for t in self.trips
+                             if self.patterns[t["pattern"]]["line"] == line
+                             and self.patterns[t["pattern"]]["route"] == route
+                             and printed_span(t) == (first, last)]
+                    self.assertEqual(len(found), 1)
+
     def test_pattern_shape(self):
-        lines = {"상주·미조선", "창선선"}
+        lines = {"설천선", "남면선", "서면선", "고현선", "상주·미조선", "은점·미조선", "창선선"}
         for pid, pattern in self.patterns.items():
             with self.subTest(pattern=pid):
                 m = PATTERN_ID_RE.match(pid)
@@ -234,12 +329,40 @@ class TimetableDataTest(unittest.TestCase):
         used = {t["pattern"] for t in self.trips}
         self.assertEqual(set(self.patterns) - used, set())
 
+    def test_cross_image_trips_merged(self):
+        def trips_with(route, stop, time):
+            return [t for t in self.trips if self.patterns[t["pattern"]]["route"] == route
+                    and time_at(t, self.patterns[t["pattern"]], stop) == time]
+        self.assertEqual(len(trips_with("407", "남해공용터미널", "19:05")), 1)
+        self.assertEqual(len(trips_with("406", "남해공용터미널", "07:43")), 1)
+        self.assertEqual(len(trips_with("406", "남해공용터미널", "07:40")), 0)
+
+    def test_yeonjuk_stops_for_101_1235_and_406_0650(self):
+        with self.subTest(pattern="101-loop-1235"):
+            pattern = self.patterns["101-loop-1235"]
+            trips = [t for t in self.trips if t["pattern"] == "101-loop-1235"]
+            self.assertEqual(len(trips), 1)
+            self.assertEqual(time_at(trips[0], pattern, "연죽마을앞"), "12:44")
+            self.assertNotIn("연죽", pattern["stops"])
+
+        with self.subTest(pattern="406-in-0650"):
+            self.assertIn("406-in-0650", self.patterns)
+            pattern = self.patterns["406-in-0650"]
+            self.assertEqual(pattern["stops"], self.patterns["406-in"]["stops"])
+            trips = [t for t in self.trips if t["pattern"] == "406-in-0650"]
+            self.assertEqual(len(trips), 1)
+            self.assertEqual(time_at(trips[0], pattern, "가천다랭이"), "06:50")
+            self.assertEqual(time_at(trips[0], pattern, "연죽"), "07:27")
+            self.assertEqual(time_at(trips[0], pattern, "남해공용터미널"), "07:43")
+
     def test_meta(self):
         meta = self.data["meta"]
         self.assertEqual(meta["contact"], "남흥여객 055-863-3506")
         self.assertEqual(
             [(s["line"], s["revision"]) for s in meta["sources"]],
-            [("상주·미조선", "2025.12"), ("창선선-1", "2026.08"), ("창선선-2", "2025.10")],
+            [("설천선", "2025.12.22"), ("남면선", "2025.10"), ("서면선", "2025.10"), ("고현선", "2025.10"),
+             ("상주·미조선", "2025.12"), ("은점·미조선", "2025.10"),
+             ("창선선-1", "2026.08"), ("창선선-2", "2025.10")],
         )
         for s in meta["sources"]:
             self.assertTrue(s["url"].startswith("https://www.namhae.go.kr/tour/_res/tour/img/sub/bus_time_img0"))
