@@ -109,6 +109,14 @@ class TimetableDataTest(unittest.TestCase):
                 self.assertIsNotNone(trip["times"][0], self.trip_label(i, trip))
                 self.assertIsNotNone(trip["times"][-1], self.trip_label(i, trip))
 
+    def test_gojan_visits_have_printed_times(self):
+        for i, trip in enumerate(self.trips):
+            stops = self.patterns[trip["pattern"]]["stops"]
+            for visit, stop in enumerate(stops):
+                if stop == "고잔":
+                    with self.subTest(trip=i, visit=visit):
+                        self.assertIsNotNone(trip["times"][visit], self.trip_label(i, trip))
+
     def test_consecutive_located_stops_are_close(self):
         stops = json.loads((ROOT / "data" / "stops.json").read_text(encoding="utf-8"))
         by_alias = {alias: stop for stop in stops for alias in stop["aliases"]}
