@@ -35,6 +35,8 @@
   var pairCache = new Map();
   var map = null;
   var bounds = null;
+  var fitPending = false;
+  var recoveringMap = false;
   var tileLayer = null;
   var locatedStops = data.stops.filter(function (stop) { return stop.located; });
 
@@ -190,7 +192,7 @@
   }
 
   function updateMarkers(from, to) {
-    if (!map) return;
+    if (!hasValidMapView()) return;
     var zoom = map.getZoom();
     var radius = zoom < 12 ? 4 : (zoom < 13 ? 6 : 8);
     var styles = getComputedStyle(document.documentElement);
@@ -307,8 +309,51 @@
     return popup;
   }
 
+  function hasMapSize() {
+    if (!map) return false;
+    var size = map.getSize();
+    return Number.isFinite(size.x) && Number.isFinite(size.y) && size.x > 0 && size.y > 0;
+  }
+
+  function hasValidMapView() {
+    return map && map._loaded && Number.isFinite(map.getZoom()) && hasMapSize();
+  }
+
   function fitMap() {
-    if (map && bounds && bounds.isValid()) map.fitBounds(bounds, { padding: [32, 40], animate: false });
+    if (!map || !bounds || !bounds.isValid()) return;
+    fitPending = true;
+    if (!hasMapSize()) return;
+    // Clear before fitBounds emits zoomend so callback recovery can re-arm it.
+    fitPending = false;
+    map.fitBounds(bounds, { padding: [32, 40], animate: false });
+  }
+
+  function recoverMapView(error) {
+    console.error('Map callback failed:', error);
+    fitPending = true;
+    if (recoveringMap) return;
+    recoveringMap = true;
+    try {
+      map.setView(bounds.getCenter(), 10, { animate: false });
+    } catch (resetError) {
+      console.error('Map recovery failed:', resetError);
+    } finally {
+      recoveringMap = false;
+      fitPending = true;
+    }
+  }
+
+  function resizeMap() {
+    try {
+      if (!map) return;
+      // getSize can still cache the old zero size until invalidateSize runs.
+      var container = map.getContainer();
+      if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
+      map.invalidateSize({ animate: false });
+      if (fitPending) fitMap();
+    } catch (error) {
+      recoverMapView(error);
+    }
   }
 
   function showPlaceLabels() {
@@ -348,13 +393,14 @@
       notice('map-notice', '지도를 불러오지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
       return;
     }
+    bounds = window.L.latLngBounds(locatedStops.map(function (stop) { return [stop.lat, stop.lng]; }));
     map = window.L.map('map', {
       zoomControl: false, attributionControl: false,
       zoomAnimation: !reducedMotion.matches, fadeAnimation: !reducedMotion.matches,
       markerZoomAnimation: !reducedMotion.matches
     });
+    map.setView(bounds.getCenter(), 10, { animate: false });
     window.L.control.zoom({ position: 'topright', zoomInTitle: '확대', zoomOutTitle: '축소' }).addTo(map);
-    bounds = window.L.latLngBounds(locatedStops.map(function (stop) { return [stop.lat, stop.lng]; }));
     fitMap();
     // Keep invisible tap targets below all visible stop markers and route lines.
     map.createPane('stopTapPane').style.zIndex = 399;
@@ -390,7 +436,14 @@
       markers.set(stop.id, marker);
       tapTargets.set(stop.id, target);
     });
-    map.on('zoomend', function () { updateMarkers(resolveInput(fromInput), resolveInput(toInput)); });
+    map.on('zoomend', function () {
+      try {
+        if (recoveringMap || !hasValidMapView()) return;
+        updateMarkers(resolveInput(fromInput), resolveInput(toInput));
+      } catch (error) {
+        recoverMapView(error);
+      }
+    });
     document.getElementById('map-caption').textContent = inViewer ?
       '정류장 선택 · 배경 지도 없이 노선만 표시해요' : '정류장을 눌러 출발·도착 선택';
     if (inViewer) {
@@ -403,14 +456,18 @@
       });
       var tileFailures = 0;
       tileLayer.on('tileerror', function () {
-        tileFailures += 1;
-        if (tileFailures > 5 && map.hasLayer(tileLayer)) {
-          map.removeLayer(tileLayer);
-          showPlaceLabels();
-          attribution.remove();
-          document.getElementById('osm-attribution').hidden = true;
-          document.getElementById('map-caption').textContent = '정류장 선택 · 배경 지도 없이 노선만 표시해요';
-          notice('map-notice', '배경 지도를 불러오지 못해 노선과 정류장만 표시해요.');
+        try {
+          tileFailures += 1;
+          if (tileFailures > 5 && map.hasLayer(tileLayer)) {
+            map.removeLayer(tileLayer);
+            showPlaceLabels();
+            attribution.remove();
+            document.getElementById('osm-attribution').hidden = true;
+            document.getElementById('map-caption').textContent = '정류장 선택 · 배경 지도 없이 노선만 표시해요';
+            notice('map-notice', '배경 지도를 불러오지 못해 노선과 정류장만 표시해요.');
+          }
+        } catch (error) {
+          recoverMapView(error);
         }
       });
       tileLayer.addTo(map);
@@ -418,9 +475,9 @@
       locateButton.hidden = !navigator.geolocation;
     }
     if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(function () { map.invalidateSize({ animate: false }); }).observe(document.getElementById('map'));
+      new ResizeObserver(resizeMap).observe(document.getElementById('map'));
     }
-    window.addEventListener('resize', function () { map.invalidateSize({ animate: false }); });
+    window.addEventListener('resize', resizeMap);
   }
 
   data.stops.slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ko'); }).forEach(function (stop) {
