@@ -30,7 +30,7 @@
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.55 var(--font-ui); overflow-wrap: anywhere; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.55 var(--font-ui); }
   [hidden] { display: none !important; }
   .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   ::selection { background: var(--accent); color: var(--surface); }
@@ -73,6 +73,7 @@
   .time-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: end; margin-top: .4rem; }
   .page-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin-block: .85rem 1.15rem; }
   #departure-time, .time { font-family: var(--font-time); font-variant-numeric: tabular-nums; }
+  .notice, .journey-route, .journey-notes, .sources { overflow-wrap: anywhere; }
   .notice { margin-top: .5rem; color: var(--muted); font-size: .85rem; }
   .now-content { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 1rem; }
   .results-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .4rem; }
@@ -175,7 +176,7 @@
   .leaflet-container a.leaflet-popup-close-button { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: var(--target); height: var(--target); font-size: 1.2rem; color: var(--muted); text-decoration: none; }
   .leaflet-popup-tip-container { width: 40px; height: 20px; position: absolute; left: 50%; margin-top: -1px; margin-left: -20px; overflow: hidden; pointer-events: none; }
   .leaflet-popup-tip { width: 17px; height: 17px; padding: 1px; margin: -10px auto 0; transform: rotate(45deg); background: var(--surface); border: 1px solid var(--line); }
-  .leaflet-tooltip { position: absolute; padding: .2em .5em; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: .25rem; max-width: 12rem; font-size: .8rem; pointer-events: none; user-select: none; }
+  .leaflet-tooltip { position: absolute; padding: .2em .5em; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: .25rem; width: max-content; max-width: 12rem; overflow-wrap: break-word; font-size: .8rem; pointer-events: none; user-select: none; }
   .leaflet-div-icon { background: var(--surface); border: 1px solid var(--line); }
   .leaflet-container .leaflet-control-attribution a { color: var(--accent); }
 </style>

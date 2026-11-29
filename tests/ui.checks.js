@@ -2,7 +2,10 @@
   'use strict';
 
   var passed = 0;
-  var result;
+
+  function report(line) {
+    window.parent.postMessage(line, '*');
+  }
 
   function assert(condition, detail) {
     if (!condition) throw new Error(detail);
@@ -14,7 +17,7 @@
       passed += 1;
       return true;
     } catch (error) {
-      result.textContent = 'FAIL ' + name + ': ' + error.message;
+      report('FAIL ' + name + ': ' + error.message);
       return false;
     }
   }
@@ -29,18 +32,39 @@
     });
   }
 
-  function run() {
-    result = document.createElement('div');
-    result.id = 'ui-result';
-    document.body.appendChild(result);
+  function assertPhoneViewport() {
+    assert(window.innerWidth === 360, 'expected a 360px viewport, got ' + window.innerWidth + 'px');
+  }
 
+  function assertPairFits(app, destination) {
+    var departure = '남해공용터미널';
+    var pair = departure + ' → ' + destination;
+    document.getElementById('from-stop').value = departure;
+    document.getElementById('to-stop').value = destination;
+    app.refresh();
+    assert(document.getElementById('journey-list').children.length > 0, 'no journeys rendered for ' + pair);
+    assert(document.getElementById('last-outbound').textContent.indexOf(pair) !== -1,
+      'selected stop names did not render for ' + pair);
+    ['now', 'timetable'].forEach(function (page) {
+      app.showPage(page);
+      assertOnlyPage(page);
+      var root = document.documentElement;
+      assert(root.scrollWidth <= root.clientWidth, '#' + page + ' is ' + root.scrollWidth +
+        'px wide with ' + root.clientWidth + 'px available for ' + pair);
+    });
+  }
+
+  function run() {
     if (!check('ui: default page is now', function () {
       assert(!window.location.hash, 'expected an empty hash');
       assertOnlyPage('now');
     })) return;
 
-    result.textContent = 'FAIL ui: hash opens timetable: hashchange did not finish';
+    var hashTimeout = window.setTimeout(function () {
+      report('FAIL ui: hash opens timetable: hashchange did not finish');
+    }, 1000);
     window.addEventListener('hashchange', function () {
+      window.clearTimeout(hashTimeout);
       if (!check('ui: hash opens timetable', function () {
         assertOnlyPage('timetable');
       })) return;
@@ -57,20 +81,14 @@
       })) return;
 
       if (!check('ui: no horizontal scroll at largest', function () {
-        document.getElementById('from-stop').value = '남해공용터미널';
-        document.getElementById('to-stop').value = '상주';
+        assertPhoneViewport();
         app.setClock(function () { return '16:33'; });
-        app.refresh();
-        ['now', 'timetable'].forEach(function (page) {
-          app.showPage(page);
-          assertOnlyPage(page);
-          var width = document.documentElement.scrollWidth;
-          assert(width <= window.innerWidth, '#' + page + ' is ' + width +
-            'px wide in a ' + window.innerWidth + 'px viewport');
-        });
+        assertPairFits(app, '상주');
+        assertPairFits(app, '문의·양모리학교');
       })) return;
 
       if (!check('ui: tap targets', function () {
+        assertPhoneViewport();
         app.applyFontSize('normal');
         var buttons = document.querySelectorAll('#common button, #page-tabs button');
         assert(buttons.length, 'no common or page buttons found');
@@ -83,7 +101,7 @@
         });
       })) return;
 
-      result.textContent = 'PASS ' + passed;
+      report('PASS ' + passed);
     }, { once: true });
     window.location.hash = '#timetable';
   }

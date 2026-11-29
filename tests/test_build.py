@@ -24,6 +24,7 @@ class PageParser(HTMLParser):
         self.stylesheets = []
         self.script_count = 0
         self.ids = []
+        self.iframes = []
 
     def handle_decl(self, decl):
         self.declarations.append(decl.lower())
@@ -39,6 +40,8 @@ class PageParser(HTMLParser):
                 self.scripts.append(attrs["src"])
         if tag == "link" and "stylesheet" in attrs.get("rel", "").split():
             self.stylesheets.append(attrs.get("href", ""))
+        if tag == "iframe":
+            self.iframes.append(attrs)
 
 
 class SingleFileBuildTest(unittest.TestCase):
@@ -107,6 +110,23 @@ class SingleFileBuildTest(unittest.TestCase):
         self.assertIn('<meta name="claude:viewport-fit-sides" content="cover">', head)
         self.assertNotIn("<title", body)
         self.assertNotIn("claude:viewport-fit-sides", body)
+
+    def test_ui_test_hosts_the_site_in_a_360px_iframe(self):
+        wrapper_path = self.folder / "build" / "ui-test.html"
+        wrapper = BUILDER.build_ui_test(ROOT, wrapper_path)
+        self.assertEqual(wrapper_path.read_bytes(), wrapper.encode("utf-8"))
+
+        page = PageParser()
+        page.feed(wrapper)
+        self.assertIn("ui-result", page.ids)
+        self.assertEqual(len(page.iframes), 1)
+        frame = page.iframes[0]
+        self.assertEqual((frame.get("width"), frame.get("height")), ("360", "800"))
+        app = wrapper_path.with_name(frame["src"]).read_text(encoding="utf-8")
+        site = BUILDER.build_site(ROOT, self.folder / "site" / "index.html")
+        prefix, suffix = site.rsplit("</body>", 1)
+        checks = (ROOT / "tests" / "ui.checks.js").read_text(encoding="utf-8")
+        self.assertEqual(app, prefix + '<script>\n' + checks.replace("</", "<\\/") + '</script>\n</body>' + suffix)
 
     def fixture_repo(self):
         fixture = self.folder / "fixture"

@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 import re
 import sys
+from urllib.parse import quote
 
 
 def _build_fragment(repo_root) -> str:
@@ -83,10 +84,31 @@ def build_site(repo_root, out_path) -> str:
 
 
 def build_ui_test(repo_root, out_path) -> str:
-    """Write the standalone page with browser checks inlined at the end."""
+    """Write the test app and return its fixed-viewport wrapper."""
+    out_path = Path(out_path)
+    app_path = out_path.with_name(out_path.stem + ".app.html")
     checks = (Path(repo_root) / "tests" / "ui.checks.js").read_text(encoding="utf-8")
     script = '<script>\n' + checks.replace("</", "<\\/") + '</script>\n'
-    return _write_html(out_path, _site_document(repo_root, script))
+    _write_html(app_path, _site_document(repo_root, script))
+    wrapper = f"""<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>UI checks</title></head>
+<body>
+<div id="ui-result"></div>
+<script>
+window.addEventListener('message', function (event) {{
+  var frame = document.getElementById('ui-viewport');
+  if (frame && event.source === frame.contentWindow && typeof event.data === 'string') {{
+    document.getElementById('ui-result').textContent = event.data;
+  }}
+}});
+</script>
+<iframe id="ui-viewport" title="UI test viewport" width="360" height="800" style="border: 0"
+  src="{quote(app_path.name)}"></iframe>
+</body>
+</html>
+"""
+    return _write_html(out_path, wrapper)
 
 
 if __name__ == "__main__":

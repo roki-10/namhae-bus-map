@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the UI checks at a phone viewport. Exit 0 only for a PASS count.
+# Run the wrapper that hosts the UI checks in a 360px iframe. Exit 0 only for a PASS count.
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -24,7 +24,7 @@ else
 fi
 
 DOM="$("$CHROME" --headless=new --disable-gpu --no-first-run \
-  --user-data-dir="$WIN_PROFILE" --window-size=360,800 --virtual-time-budget=15000 \
+  --user-data-dir="$WIN_PROFILE" --window-size=500,900 --virtual-time-budget=15000 \
   --dump-dom "$URL" 2>/dev/null)" || {
   echo "FAIL could not open the UI test page in Chrome"
   exit 1
@@ -35,7 +35,7 @@ RESULT="$(printf '%s' "$DOM" | tr -d '\r' \
 RESULT="$(printf '%s' "$RESULT" | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e 's/&amp;/\&/g')"
 
 if [ -z "$RESULT" ]; then
-  echo "FAIL no #ui-result found in test page output"
+  echo "FAIL no result received from the UI iframe"
   exit 1
 fi
 
