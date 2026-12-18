@@ -3,4 +3,5 @@ stops_download/
 __pycache__/
 .superpowers/
 build/
+site/
 source-images/

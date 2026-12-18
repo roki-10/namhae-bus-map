@@ -9,6 +9,7 @@ current directory is not on sys.path, so the dotted name cannot be imported.)
 """
 
 import json
+import math
 import re
 import unittest
 from pathlib import Path
@@ -17,7 +18,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_PATH = ROOT / "data" / "timetables.json"
 
 TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
-PATTERN_ID_RE = re.compile(r"^(\d{3})-(out|in|loop)(?:-(\d{4}))?$")
+PATTERN_ID_RE = re.compile(r"^(\d{3}(?:-\d)?)-(out|in|loop)(?:-(\d{4}))?$")
+MAX_NEIGHBOR_KM = 8.0  # 지금 데이터의 최댓값 6.84 km(194번 수산→단항마을)에 여유를 둔 값
 EXPECTED_ROUTES = {
     "500", "501", "502", "503", "504",
     "701", "040", "802", "803", "804", "805", "806", "194", "801",
@@ -27,6 +29,15 @@ EXPECTED_ROUTES = {
 def load():
     with open(DATA_PATH, encoding="utf-8") as f:
         return json.load(f)
+
+
+def km(a, b):  # 하버사인, 지구 반지름 6371 km
+    lat_a, lng_a = map(math.radians, (a["lat"], a["lng"]))
+    lat_b, lng_b = map(math.radians, (b["lat"], b["lng"]))
+    hav = (math.sin((lat_b - lat_a) / 2) ** 2
+           + math.cos(lat_a) * math.cos(lat_b)
+           * math.sin((lng_b - lng_a) / 2) ** 2)
+    return 2 * 6371 * math.asin(math.sqrt(min(1.0, hav)))
 
 
 def to_min(hhmm):
@@ -77,6 +88,32 @@ class TimetableDataTest(unittest.TestCase):
             with self.subTest(trip=i):
                 self.assertIsNotNone(trip["times"][0], self.trip_label(i, trip))
                 self.assertIsNotNone(trip["times"][-1], self.trip_label(i, trip))
+
+    def test_consecutive_located_stops_are_close(self):
+        stops = json.loads((ROOT / "data" / "stops.json").read_text(encoding="utf-8"))
+        by_alias = {alias: stop for stop in stops for alias in stop["aliases"]}
+        for pid, pattern in self.patterns.items():
+            previous = None
+            for name in pattern["stops"]:
+                stop = by_alias[name]
+                if not stop["located"]:
+                    continue
+                if previous is not None and previous is not stop:
+                    with self.subTest(pattern=pid, a=previous["id"], b=stop["id"]):
+                        self.assertLessEqual(km(previous, stop), MAX_NEIGHBOR_KM)
+                previous = stop
+
+    def test_no_shared_printed_times(self):
+        # 번호가 같은 서로 다른 두 운행이 같은 정류장에 같은 인쇄 시각을 가지면 같은 차가 두 번 들어간 것이다.
+        seen = {}
+        for i, trip in enumerate(self.trips):
+            pattern = self.patterns[trip["pattern"]]
+            for name, t in zip(pattern["stops"], trip["times"]):
+                if t is None:
+                    continue
+                key = (pattern["route"], name, t)
+                with self.subTest(key=key):
+                    self.assertIn(seen.setdefault(key, i), (i,))
 
     def test_known_rows(self):
         def trips_of(pattern_prefix):

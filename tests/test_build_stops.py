@@ -61,6 +61,14 @@ class BuildStopsTest(unittest.TestCase):
             "located": True, "lines": ["상주·미조선"], "aliases": ["상주"],
         }])
 
+    def test_far_candidate_names(self):
+        _Candidate = BUILDER._Candidate
+        far_candidate_names = BUILDER.far_candidate_names
+        a = _Candidate((34.7000, 127.9000), True)
+        b = _Candidate((34.7005, 127.9005), True)   # a에서 약 70 m
+        c = _Candidate((34.8000, 127.9000), True)   # a에서 약 11 km
+        self.assertEqual(far_candidate_names({"가": [a, b], "나": [a, c]}), ["나"])
+
     def test_far_same_name_not_merged(self):
         result = self.build([
             ("이전", 34.70, 128.00),
