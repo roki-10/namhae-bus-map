@@ -5,21 +5,20 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-CHROME="${CHROME:-/c/Program Files/Google/Chrome/Application/chrome.exe}"
-PYTHON="${PYTHON:-python}"
+CHROME="/c/Program Files/Google/Chrome/Application/chrome.exe"
 
 # Optional build step (added in a later task); skipped silently when absent.
 if [ -f "$ROOT/scripts/emit_data_js.py" ]; then
-  "$PYTHON" -I "$ROOT/scripts/emit_data_js.py" || exit 1
+  python -I "$ROOT/scripts/emit_data_js.py" || exit 1
 fi
 
+# Convert the repo path to a Windows form usable in a file:// URL.
 if command -v cygpath >/dev/null 2>&1; then
   WIN_ROOT="$(cygpath -m "$ROOT")"
-  URL="file:///$(printf '%s' "$WIN_ROOT" | sed 's/ /%20/g')/tests/engine.test.html"
 else
-  URL="$("$PYTHON" -I -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' \
-    "$ROOT/tests/engine.test.html")" || exit 1
+  WIN_ROOT="$ROOT"
 fi
+URL="file:///$(printf '%s' "$WIN_ROOT" | sed 's/ /%20/g')/tests/engine.test.html"
 
 PROFILE_DIR="$(mktemp -d)"
 if command -v cygpath >/dev/null 2>&1; then
