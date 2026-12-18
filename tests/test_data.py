@@ -22,12 +22,19 @@ PATTERN_ID_RE = re.compile(r"^(\d{3}(?:-\d)?)-(out|in|loop)(?:-(\d{4}))?$")
 MAX_NEIGHBOR_KM = 8.0  # 지금 데이터의 최댓값 6.84 km(194번 수산→단항마을)에 여유를 둔 값
 EXPECTED_ROUTES = {
     "060", "401", "402", "403", "404", "405", "406", "407", "408",
+    "101", "102",
+    "050", "201-1", "201-2", "202", "203", "204",
     "500", "501", "502", "503", "504",
     "701", "040", "802", "803", "804", "805", "806", "194", "801",
 }
 LINE_PINS = {
     "남면선": [("408", "06:20", "06:56"), ("402", "20:15", "21:05"), ("406", "06:50", "07:43"),
               ("408", "20:40", "21:10"), ("060", "06:45", "07:21"), ("407", "19:05", "20:01")],
+    "서면선": [("101", "06:40", "07:37"), ("101", "20:00", "20:44"),
+              ("102", "08:10", "08:55"), ("102", "18:25", "19:10")],
+    "고현선": [("201-2", "07:10", "07:42"), ("201-1", "17:00", "17:32"), ("050", "18:30", "19:03"),
+              ("203", "07:05", "07:25"), ("204", "19:05", "19:25"),
+              ("203", "07:30", "07:50"), ("204", "19:30", "19:49")],
 }
 
 
@@ -82,6 +89,14 @@ class TimetableDataTest(unittest.TestCase):
                              and self.patterns[t["pattern"]]["route"] == route
                              and printed_span(t) == (first, last)]
                     self.assertEqual(len(found), 1)
+
+    def test_cross_image_trips_merged(self):
+        def trips_with(route, stop, time):
+            return [t for t in self.trips if self.patterns[t["pattern"]]["route"] == route
+                    and time_at(t, self.patterns[t["pattern"]], stop) == time]
+        self.assertEqual(len(trips_with("407", "남해공용터미널", "19:05")), 1)
+        self.assertEqual(len(trips_with("406", "남해공용터미널", "07:43")), 1)
+        self.assertEqual(len(trips_with("406", "남해공용터미널", "07:40")), 0)
 
     def test_times_align(self):
         for i, trip in enumerate(self.trips):
@@ -232,7 +247,7 @@ class TimetableDataTest(unittest.TestCase):
 
     def test_805_pairs_merge_at_jangpo(self):
         outbound = ["수산", "대산골", "부윤2리", "장포"]
-        inbound = ["장포", "대곡", "적량", "연곡마을앞", "연곡", "오용", "부윤1리",
+        inbound = ["장포", "대곡(창선)", "적량", "연곡마을앞", "연곡", "오용", "부윤1리",
                    "수산", "당저1리", "당저2리", "지족"]
         expected = {
             "805-loop": (outbound + inbound[1:], [
@@ -275,7 +290,7 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(routes, EXPECTED_ROUTES)
 
     def test_pattern_shape(self):
-        lines = {"남면선", "상주·미조선", "창선선"}
+        lines = {"남면선", "서면선", "고현선", "상주·미조선", "창선선"}
         for pid, pattern in self.patterns.items():
             with self.subTest(pattern=pid):
                 m = PATTERN_ID_RE.match(pid)
@@ -296,7 +311,8 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(meta["contact"], "남흥여객 055-863-3506")
         self.assertEqual(
             [(s["line"], s["revision"]) for s in meta["sources"]],
-            [("남면선", "2025.10"), ("상주·미조선", "2025.12"),
+            [("남면선", "2025.10"), ("서면선", "2025.10"), ("고현선", "2025.10"),
+             ("상주·미조선", "2025.12"),
              ("창선선-1", "2026.08"), ("창선선-2", "2025.10")],
         )
         for s in meta["sources"]:

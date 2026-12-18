@@ -516,6 +516,12 @@
     eq([direct[0].dep.min, direct[0].arr.min], [1190, 1260]);
   });
 
+  test('loop 101 terminal to 서상', function () {
+    var index = E.buildIndex(window.NAMHAE_DATA.timetables, window.NAMHAE_DATA.stops);
+    var j = E.findJourneys(index, '남해공용터미널', '서상마을앞', E.toMin('06:40'), { maxTransfers: 0 })[0];
+    eq([j.legs[0].route, E.displayDep(j.dep).text, E.fmt(j.arr.min)], ['101', '06:40', '06:52']);
+  });
+
   test('real data: first 상주 → 남해공용터미널 is the direct 501', function () {
     var first = E.firstJourney(realIndex(), '상주', '남해공용터미널');
     eq([E.displayDep(first.dep).text, E.fmt(first.arr.min)], ['07:10', '07:41']);
