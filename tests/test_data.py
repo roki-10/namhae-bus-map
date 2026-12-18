@@ -98,6 +98,17 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:43")), 1)
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:40")), 0)
 
+    def test_407_1905_skips_unconfirmed_village_stop(self):
+        self.assertNotIn("연죽마을앞", self.patterns["407-loop"]["stops"])
+        self.assertIn({
+            "pattern": "407-loop", "stop": None,
+            "text": "터미널에서 19:05에 출발하는 407번은 시간표상 연죽에서 서상까지 3분뿐이라 연죽마을 안으로 들어가지 않을 수 있습니다. 그래서 연죽마을앞에는 이 버스를 표시하지 않습니다.",
+        }, self.data["meta"]["notes"])
+        self.assertIn({
+            "pattern": None, "stop": "연죽마을앞",
+            "text": "터미널에서 19:05에 출발하는 407번은 연죽마을앞에 서지 않을 수 있습니다. 이 버스를 기다리기 전에 남흥여객(055-863-3506)에 확인하세요.",
+        }, self.data["meta"]["notes"])
+
     def test_times_align(self):
         for i, trip in enumerate(self.trips):
             with self.subTest(trip=i):
