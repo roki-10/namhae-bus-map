@@ -6,7 +6,7 @@
 
 **Architecture:** 데이터(`data/timetables.json`, `data/stops.json`)와 순수 JS 엔진(`src/engine.js`)은 지금 구조를 그대로 넓힌다. 화면(`src/app.js`, `src/index.html`)은 한 파일 안에서 주소 해시(`#now`, `#timetable`, `#map`)로 화면을 바꾼다. `scripts/build.py`가 지금의 조각(`dist/namhae-bus.html`)과 Pages용 완전한 문서(`site/index.html`, 홈 화면 앱 파일 포함)를 함께 만들고, GitHub Actions가 `main`에서 배포한다.
 
-**Tech Stack:** 빌드 도구 없는 HTML/CSS/JS, Leaflet 1.9.4(cdnjs), Python 3 표준 라이브러리, 헤드리스 Chrome 테스트, GitHub Actions + GitHub Pages
+**Tech Stack:** 빌드 도구 없는 HTML/CSS/JS, 카카오맵 JavaScript SDK([지도] 화면에서만), Python 3 표준 라이브러리, 헤드리스 Chrome 테스트, GitHub Actions + GitHub Pages
 
 **Spec:** `docs/superpowers/specs/2026-11-29-namhae-bus-all-routes-design.md` (이전 설계 `docs/2026-11-29-namhae-bus-map-design.md`의 규칙도 그대로 유효하다). 화면은 `docs/superpowers/specs/2026-12-21-namhae-bus-phone-screen-design.md`가 앞의 설계를 바꾼다(작업 7~9B).
 
@@ -26,14 +26,15 @@
 - 남은 시간 문구(정확히): `곧 출발`, `12분 남음`, `약 12분 남음`, `1시간 남음`, `1시간 5분 남음`, `16:00 기준 12분`, `16:00 기준 약 12분`, `16:00 기준 곧 출발`.
 - 거리 문구(정확히): 1 km 미만은 10 m 단위 반올림(최소 10 m) `약 150m`, 1 km 이상 10 km 미만은 `약 1.2km`, 10 km 이상은 `약 12km`. 1 km를 넘으면 경고 문구를 붙인다.
 - 글자 크기: 저장 키 `namhae-bus.fontSize`, 값 `small`(14px)·`normal`(16px)·`large`(19px)·`largest`(22px), 기본 `normal`. 저장된 값이 이 넷이 아니면(예: 예전 `larger`) `normal`로 본다. 루트 글자 크기만 바꾸고 나머지 크기는 `rem`/`em`으로 따라가게 한다. 남은 시간은 `1.25rem`, 제목은 `1.125rem`. 저장소를 쓸 수 없으면 그 방문 동안만 적용한다.
-- 화면 주소: `#now`(기본), `#timetable`, `#map`. 섹션 id가 주소와 같다(`now`, `timetable`, `map`). Leaflet 지도 상자의 id는 `bus-map`. 화면은 요약 줄 아래 세그먼트 `[지금 버스 | 전체 시간표 | 지도]`로 바꾼다. 설정(⚙)은 대화상자이며 주소를 바꾸지 않는다.
+- 화면 주소: `#now`(기본), `#timetable`, `#map`. 섹션 id가 주소와 같다(`now`, `timetable`, `map`). 지도 상자의 id는 `bus-map`. 화면은 요약 줄 아래 세그먼트 `[지금 버스 | 전체 시간표 | 지도]`로 바꾼다. 설정(⚙)은 대화상자이며 주소를 바꾸지 않는다.
 - 저장 키(모두 그 기기에만, 저장소 접근은 try/catch): `namhae-bus.fontSize`, `namhae-bus.lastFrom`, `namhae-bus.lastTo`(정류장 id), `namhae-bus.recentTo`(id JSON 배열, 최신순 최대 3개), `namhae-bus.homeHintDismissed`(`"1"`).
 - 위치는 앱을 열 때 한 번 확인한다(`getCurrentPosition`, `timeout` 8000ms, `maximumAge` 300000ms). 위치 값은 기기 밖으로 보내지 않는다.
 - 카카오맵 길 찾기 링크: `https://map.kakao.com/link/to/<encodeURIComponent(이름)>,<위도>,<경도>`, 새 탭(`target="_blank" rel="noopener"`).
 - 여백은 `8px`·`16px`·`24px`만 쓴다(CSS 변수 `--gap-in: 8px`, `--pad: 16px`, `--gap-out: 24px`). 한 묶음 안 8px, 묶음 사이 24px, 화면 양옆과 칸 안쪽 16px. 모든 글줄은 같은 왼쪽 세로줄에서 시작한다(가운데 정렬·들여쓰기·오른쪽 정렬 글 없음). 아이콘 버튼(⚙, ⛶, ✕)만 오른쪽 끝.
 - 색: 라이트 `--bg #F5F8FC` `--surface #FFFFFF` `--fg #1A2433` `--muted #4A5668` `--line #C9D3E0` `--accent #1769E0` `--accent-soft #EAF2FD` `--on-accent #FFFFFF`, 다크 `--bg #0F1722` `--surface #182231` `--fg #E8EEF6` `--muted #A9B6C8` `--line #2E3B4E` `--accent #7DB3FF` `--accent-soft #1B2A40` `--on-accent #0F1722`. 노선 배지는 패턴 `color`.
 - 누르는 곳은 높이 44px 이상, 글자와 배경의 명암 대비는 WCAG AA 이상(흐리게 보이는 지난 버스도 `--muted`로 4.5:1 이상), 라이트·다크 모두.
-- 외부 라이브러리는 지금처럼 Leaflet 1.9.4(cdnjs)만 쓴다. Python은 표준 라이브러리만 쓴다.
+- 외부 라이브러리는 카카오맵 JavaScript SDK(`https://dapi.kakao.com/v2/maps/sdk.js`)만 쓰고, [지도] 화면을 처음 열 때만 부른다. Leaflet과 OpenStreetMap 타일은 뺀다(사용자 변경 2026-12-21). Python은 표준 라이브러리만 쓴다.
+- 카카오맵 키: `config/kakao.json`의 `javascriptKey`. 공개용 JavaScript 키이며, 카카오 개발자 사이트에 등록한 도메인(`https://roki-10.github.io`, `http://localhost:8765`)에서만 동작한다. 키 받기와 도메인 등록은 사용자가 하고, 컨트롤러가 파일에 넣는다. 키가 비어 있으면 지도를 부르지 않고 지명 목록을 보인다. 카카오 로고는 가리지 않는다.
 - 실행 환경: 구현 환경(Codex)에는 인터넷, GitHub 로그인, Chrome이 없을 수 있다. 브라우저 테스트(`bash scripts/run_js_tests.sh`, `bash scripts/run_ui_tests.sh`, `bash scripts/run_pair_check.sh`)와 GitHub 작업(Pages 설정, PR)은 컨트롤러(Claude)가 실행한다. Python은 `python -I`로 실행한다.
 - 테스트 명령: Python `python -I -m unittest discover -s tests -p "test_*.py"`(끝에 `OK`), 엔진 `bash scripts/run_js_tests.sh`(출력 `PASS <개수>`).
 
@@ -425,7 +426,7 @@ def printed_span(trip):
     - 저장값 `'larger'`로 `startup` 하면 `16px`
   - `ui: no horizontal scroll at largest`: 글자 `largest`, `setStops('남해공용터미널', '상주')`, `#planner`를 펼친 상태에서 세 화면 모두 `document.documentElement.scrollWidth <= window.innerWidth`.
   - `ui: tap targets`: 보이는 모든 `button`, `a`, `[role=tab]`의 높이가 44px 이상.
-  - `ui: spacing scale`: 보이는 모든 요소(`.leaflet-container`의 자손은 빼고)의 계산된 `row-gap`, `column-gap`, `padding-*`, `margin-*`가 `0px`, `8px`, `16px`, `24px` 가운데 하나다(`html` 루트 글자 크기 `normal`에서). `normal`이 아닌 `gap`은 `normal`로 본다.
+  - `ui: spacing scale`: 보이는 모든 요소(`#bus-map`의 자손은 빼고)의 계산된 `row-gap`, `column-gap`, `padding-*`, `margin-*`가 `0px`, `8px`, `16px`, `24px` 가운데 하나다(`html` 루트 글자 크기 `normal`에서). `normal`이 아닌 `gap`은 `normal`로 본다.
 
   `tests/test_build.py`에 `test_site_is_full_document`를 더한다. `build_site` 결과가 다음을 모두 만족하는지 확인한다.
   - `<!doctype html>`로 시작한다.
@@ -591,40 +592,56 @@ def printed_span(trip):
 - [ ] **Step 4: 실행** — Python `OK`, 엔진 `PASS`, UI `PASS`.
 - [ ] **Step 5: 커밋** — `feat(ui): all-day timetable view`
 
-### Task 9A: [지도] 화면과 전체 화면
+### Task 9A: [지도] 화면과 전체 화면 (카카오맵)
 
-**Files:** Modify `src/app.js`, `src/index.html`, `tests/ui.checks.js`
+**Files:**
+- Modify: `src/app.js`, `src/index.html`, `scripts/build.py`, `tests/ui.checks.js`, `tests/test_build.py`
+- Create: `config/kakao.json`
 
 **Interfaces:**
-- Consumes: Task 5A의 `approx`, Task 8의 첫 결과 경로.
-- Produces: `window.NamhaeBus.app.setMapFull(on: boolean)`.
+- Consumes: Task 5A의 `approx`, Task 8의 첫 결과 경로, Task 7의 `build_site`.
+- Produces:
+  - `config/kakao.json` = `{"javascriptKey": ""}`. 컨트롤러가 사용자의 키를 넣는다.
+  - 빌드(`build_site`와 조각 빌드 모두)는 `app.js`보다 앞에 `<script>window.NAMHAE_KAKAO_KEY = "<키>";</script>`를 넣는다(키는 JSON 문자열로 이스케이프).
+  - `window.NamhaeBus.app.kakaoSdkUrl(key) -> string` = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=<encodeURIComponent(key)>&autoload=false`.
+  - `window.NamhaeBus.app.setKakaoLoader(fn)`: `fn(url) -> Promise<kakao 이름공간>`. 기본 로더는 `<script src=url>`을 붙이고 `kakao.maps.load` 콜백에서 `window.kakao`로 끝난다. 테스트는 가짜 로더를 넣는다.
+  - `window.NamhaeBus.app.setMapFull(on: boolean)`.
 
-동작(보강 설계 5절):
-- `#map` 화면에 들어올 때마다 지도 크기를 다시 잰다(`resizeMap`).
-- 지도에 보이는 것:
-  - 출발 정류장(크게)
-  - 도착 정류장(다른 색)
-  - 내 위치 점(`useLocation`을 받은 경우)
-  - `#now` 첫 결과의 경로. 탈 구간의 정류장을 잇는 선을 `--accent`로 굵게 그린다.
-- `approx`인 정류장의 팝업 첫 줄은 "상가 (대략 위치)"처럼 이름 뒤에 ` (대략 위치)`를 붙인다.
+동작(보강 설계 5·11절):
+- Leaflet의 스크립트, CSS(`src/index.html`의 `.leaflet-*` 규칙), 코드를 모두 뺀다.
+- [지도] 화면을 처음 열 때만 로더를 한 번 부른다. 첫 화면을 느리게 하지 않고 무료 사용량을 아낀다.
+- 키가 비었거나, 로더가 실패하거나, 8초 안에 끝나지 않으면 지명 목록(지금의 대체 화면)을 보인다. 이때도 ⛶가 동작한다. 지명 목록에 설천·남면·서면·고현·은점 쪽 지명을 더한다.
+- 지도는 `new kakao.maps.Map(#bus-map, { center: new kakao.maps.LatLng(34.80, 127.95), level: 9 })`. 보이는 것:
+  - 출발 정류장(큰 점, `--accent`)과 도착 정류장(점, `--fg`), 이름표. `kakao.maps.CustomOverlay`의 HTML로 그린다.
+  - 내 위치 점(`useLocation`을 받은 경우).
+  - `#now` 첫 결과의 탈 구간 정류장을 잇는 `kakao.maps.Polyline`(`strokeColor`는 계산된 `--accent` 값, `strokeWeight` 6, `strokeOpacity` 0.9). 갈아타면 구간마다 하나.
+  - 출발·도착·경로가 모두 보이게 `map.setBounds(...)`.
+  - `approx` 정류장의 이름표는 "상가 (대략 위치)"처럼 이름 뒤에 ` (대략 위치)`를 붙인다. `located: false` 정류장은 그리지 않는다.
+- [지도] 화면에 들어올 때, 전체 화면을 열 때와 닫을 때마다 `map.relayout()`을 부르고 `setBounds`를 다시 한다.
 - 지도 오른쪽 위 ⛶ 버튼(`aria-label="지도 전체 화면"`):
   - 누르면 `setMapFull(true)`가 된다. 지도 상자가 `position: fixed; inset: 0`으로 화면 전체를 덮고, 요약 줄과 세그먼트를 가린다.
   - 같은 자리에 ✕ 버튼(`aria-label="전체 화면 닫기"`)이 생긴다.
   - 열 때 `history.pushState({ mapFull: true }, '')`를 한다. 그래서 뒤로 가기(`popstate`)로 닫히고 `#map` 화면에 남는다.
   - ✕로 닫으면 `history.back()`을 부른다.
-  - 아이폰 사파리를 위해 Fullscreen API는 쓰지 않는다.
-- Leaflet을 불러오지 못하면 지금처럼 지명 목록을 보인다. 이때도 ⛶가 동작한다.
-- 배경 지도가 없을 때 쓰는 지명 목록에 설천·남면·서면·고현·은점 쪽 지명을 더한다.
+  - 아이폰 사파리를 위해 Fullscreen API는 쓰지 않는다. 카카오 로고(왼쪽 아래)를 가리지 않는다.
 
-- [ ] **Step 1: 테스트 작성** — `tests/ui.checks.js`:
-  - `ui: map view only on map tab`: `showPage('now')`에서 `#bus-map`이 보이지 않고, `showPage('map')`에서 보인다.
-  - `ui: map full screen opens and closes`: ⛶를 누르면 `#bus-map`의 `getBoundingClientRect()`가 `(0, 0, innerWidth, innerHeight)`(오차 1px)이고 ✕가 보인다. ✕를 누르고 `popstate`를 기다리면 원래 크기로 돌아오고 해시는 `#map`이다.
-  - `ui: map full screen closes on back`: ⛶ 뒤 `history.back()`, `popstate`를 기다리면 닫혀 있다.
-  - `ui: approx stop labelled`: `상가` 팝업 내용(또는 팝업을 만드는 함수의 결과)이 `상가 (대략 위치)`로 시작한다.
-- [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트가 실패하는지 확인한다.
+- [ ] **Step 1: 테스트 작성**
+  - `tests/ui.checks.js`(가짜 `kakao`: `maps.Map`·`LatLng`·`LatLngBounds`·`CustomOverlay`·`Polyline`을 흉내 내고 만든 객체와 `relayout`·`setBounds` 호출을 기록한다. 키는 `window.NAMHAE_KAKAO_KEY = 'test-key'`):
+    - `ui: map sdk only when map opened`: `startup` 뒤 `showPage('now')`에서는 로더 호출 0번. `showPage('map')` 뒤 1번이고 인자가 `kakaoSdkUrl('test-key')`다. `showPage('now')`, `showPage('map')`을 다시 해도 1번.
+    - `ui: map view only on map tab`: `showPage('now')`에서 `#bus-map`이 보이지 않고, `showPage('map')`에서 보인다.
+    - `ui: map shows route`: `setStops('남해공용터미널', '상주')` 뒤 `showPage('map')`. Polyline이 1개 이상이고, 그 경로에 두 정류장 좌표가 들어 있으며, `strokeColor`가 `#bus-map`에서 계산한 `--accent`와 같다. `setBounds`가 불렸다.
+    - `ui: map falls back without key`: 키 `''`이면 로더를 부르지 않고 `#bus-map`에 지명 목록이 보인다.
+    - `ui: map falls back on loader failure`: 로더가 거부하면 지명 목록이 보인다.
+    - `ui: map full screen opens and closes`: ⛶를 누르면 `#bus-map`의 `getBoundingClientRect()`가 `(0, 0, innerWidth, innerHeight)`(오차 1px)이고 ✕가 보이며 `relayout`이 불렸다. ✕를 누르고 `popstate`를 기다리면 원래 크기로 돌아오고 해시는 `#map`이며 `relayout`이 다시 불렸다.
+    - `ui: map full screen closes on back`: ⛶ 뒤 `history.back()`, `popstate`를 기다리면 닫혀 있다.
+    - `ui: approx stop labelled`: `상가`를 출발로 고르면 그 이름표 내용이 `상가 (대략 위치)`로 시작한다.
+  - `tests/test_build.py`:
+    - `test_site_has_kakao_key`: `build_site` 결과에 `window.NAMHAE_KAKAO_KEY = `가 `app.js` 코드보다 앞에 있고 값이 `config/kakao.json`과 같다.
+    - `test_site_has_no_leaflet`: 결과에 `leaflet`(대소문자 무시)과 `tile.openstreetmap.org`가 없다.
+- [ ] **Step 2: 실행** — Python 테스트가 실패하는지 확인한다. 컨트롤러가 UI 테스트가 실패하는지 확인한다.
 - [ ] **Step 3: 구현**
-- [ ] **Step 4: 실행** — Python `OK`, 엔진 `PASS`, UI `PASS`.
-- [ ] **Step 5: 커밋** — `feat(ui): map view with route highlight and full-screen button`
+- [ ] **Step 4: 실행** — Python `OK`, 엔진 `PASS`, UI `PASS`. 사용자가 키를 주면 컨트롤러가 `config/kakao.json`에 넣고, `http://localhost:8765/#map`에서 실제 카카오 지도·경로 선·전체 화면을 확인한다.
+- [ ] **Step 5: 커밋** — `feat(ui): Kakao map view with route highlight and full-screen button`
 
 ### Task 9B: 홈 화면 앱
 
@@ -657,8 +674,7 @@ def printed_span(trip):
     - 캐시 이름은 `namhae-bus-<빌드한 index.html의 sha256 앞 12자>`다. `build_site`가 `sw.js`의 `__CACHE_VERSION__`을 바꿔 넣는다.
     - 설치 때 `./`, `./index.html`, 매니페스트, 아이콘을 저장한다.
     - 같은 출처의 페이지 요청은 네트워크를 먼저 쓰고, 실패하면 저장본을 쓴다.
-    - cdnjs의 Leaflet 파일은 처음 받을 때 저장하고, 그다음부터는 저장본을 먼저 쓴다.
-    - 지도 타일은 저장하지 않는다.
+    - 카카오맵 SDK와 지도 타일(`dapi.kakao.com`, `*.daumcdn.net` 등 다른 출처 요청)은 가로채지 않고 저장하지 않는다. 오프라인이면 [지도]는 지명 목록을 보인다.
     - 활성화 때 이전 이름의 캐시를 지운다.
   - `app.js`: `'serviceWorker' in navigator`이고 (`location.protocol === 'https:'` 또는 `location.hostname === 'localhost'`)일 때만 `navigator.serviceWorker.register('sw.js')`를 부른다. 그래서 파일로 연 테스트와 조각에서는 등록하지 않는다.
   - `window.NamhaeBus.app.homeHintNeeded({ userAgent, standalone, dismissed }) -> boolean`: 아래가 모두 맞을 때만 true다.
