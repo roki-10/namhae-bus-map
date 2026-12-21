@@ -104,6 +104,19 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:43")), 1)
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:40")), 0)
 
+    def test_306_out_serves_suwonneul(self):
+        stops = self.patterns["306-out"]["stops"]
+        i = stops.index("왕지")
+        self.assertEqual(stops[i:i + 3], ["왕지", "수원늘", "노량·충렬사"])
+        trips = [t for t in self.trips if t["pattern"] == "306-out" and t["times"][0] == "11:00"]
+        self.assertEqual(len(trips), 1)
+        self.assertIsNone(trips[0]["times"][i + 1])
+
+    def test_gamam_note_route_neutral(self):
+        notes = self.data["meta"]["notes"]
+        self.assertEqual([n["pattern"] for n in notes if n["stop"] == "감암"], [None])
+        self.assertFalse(any((n["pattern"] or "").startswith("306-") for n in notes))
+
     def test_407_1905_skips_unconfirmed_village_stop(self):
         self.assertNotIn("연죽마을앞", self.patterns["407-loop"]["stops"])
         self.assertIn({
@@ -156,14 +169,16 @@ class TimetableDataTest(unittest.TestCase):
                 previous = stop
 
     def test_no_shared_printed_times(self):
-        # 감암처럼 한 운행이 끝나는 시각에 다른 운행이 바로 출발하는 경우만 허용한다.
+        # 감암처럼 한 운행의 종점에서 다른 운행이 같은 시각에 출발하는 경우만 허용한다.
         visits = {}
         for i, trip in enumerate(self.trips):
             pattern = self.patterns[trip["pattern"]]
-            printed = [(name, t) for name, t in zip(pattern["stops"], trip["times"]) if t is not None]
-            for j, (name, t) in enumerate(printed):
+            stops = pattern["stops"]
+            for j, (name, t) in enumerate(zip(stops, trip["times"])):
+                if t is None:
+                    continue
                 key = (pattern["route"], name, t)
-                position = "first" if j == 0 else "last" if j == len(printed) - 1 else "middle"
+                position = "first" if j == 0 else "last" if j == len(stops) - 1 else "middle"
                 visits.setdefault(key, []).append((i, position))
         for key, entries in visits.items():
             if len(entries) == 1:
