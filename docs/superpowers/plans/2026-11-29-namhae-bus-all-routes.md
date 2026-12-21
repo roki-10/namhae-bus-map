@@ -34,7 +34,7 @@
 - 색: 라이트 `--bg #F5F8FC` `--surface #FFFFFF` `--fg #1A2433` `--muted #4A5668` `--line #C9D3E0` `--accent #1769E0` `--accent-soft #EAF2FD` `--on-accent #FFFFFF`, 다크 `--bg #0F1722` `--surface #182231` `--fg #E8EEF6` `--muted #A9B6C8` `--line #2E3B4E` `--accent #7DB3FF` `--accent-soft #1B2A40` `--on-accent #0F1722`. 노선 배지는 패턴 `color`.
 - 누르는 곳은 높이 44px 이상, 글자와 배경의 명암 대비는 WCAG AA 이상(흐리게 보이는 지난 버스도 `--muted`로 4.5:1 이상), 라이트·다크 모두.
 - 외부 라이브러리는 카카오맵 JavaScript SDK(`https://dapi.kakao.com/v2/maps/sdk.js`)만 쓰고, [지도] 화면을 처음 열 때만 부른다. Leaflet과 OpenStreetMap 타일은 뺀다(사용자 변경 2026-12-21). Python은 표준 라이브러리만 쓴다.
-- 카카오맵 키: `config/kakao.json`의 `javascriptKey`. 공개용 JavaScript 키이며, 카카오 개발자 사이트에 등록한 도메인(`https://roki-10.github.io`, `http://localhost:8765`)에서만 동작한다. 키 받기와 도메인 등록은 사용자가 하고, 컨트롤러가 파일에 넣는다. 키가 비어 있으면 지도를 부르지 않고 지명 목록을 보인다. 카카오 로고는 가리지 않는다.
+- 카카오맵 키: `config/kakao.json`의 `javascriptKey`. 공개용 JavaScript 키이며, 카카오 개발자 사이트에 등록한 도메인(`https://roki-10.github.io`, `http://localhost:8765`)에서만 동작한다. 키 받기와 도메인 등록은 끝났다(앱 "남해 버스", 카카오맵 사용 켬). 키가 비어 있으면 지도를 부르지 않고 지명 목록을 보인다. 카카오 로고는 가리지 않는다.
 - 실행 환경: 구현 환경(Codex)에는 인터넷, GitHub 로그인, Chrome이 없을 수 있다. 브라우저 테스트(`bash scripts/run_js_tests.sh`, `bash scripts/run_ui_tests.sh`, `bash scripts/run_pair_check.sh`)와 GitHub 작업(Pages 설정, PR)은 컨트롤러(Claude)가 실행한다. Python은 `python -I`로 실행한다.
 - 테스트 명령: Python `python -I -m unittest discover -s tests -p "test_*.py"`(끝에 `OK`), 엔진 `bash scripts/run_js_tests.sh`(출력 `PASS <개수>`).
 
@@ -596,12 +596,12 @@ def printed_span(trip):
 
 **Files:**
 - Modify: `src/app.js`, `src/index.html`, `scripts/build.py`, `tests/ui.checks.js`, `tests/test_build.py`
-- Create: `config/kakao.json`
+- Read only: `config/kakao.json` (이미 커밋됨, 실제 키가 들어 있다. 바꾸거나 비우지 않는다)
 
 **Interfaces:**
 - Consumes: Task 5A의 `approx`, Task 8의 첫 결과 경로, Task 7의 `build_site`.
 - Produces:
-  - `config/kakao.json` = `{"javascriptKey": ""}`. 컨트롤러가 사용자의 키를 넣는다.
+  - `config/kakao.json` = `{"javascriptKey": "<키>"}` (커밋 4c59c83). 키 없음 처리 테스트는 이 파일을 고치지 말고, 키를 빈 문자열로 넘겨 확인한다.
   - 빌드(`build_site`와 조각 빌드 모두)는 `app.js`보다 앞에 `<script>window.NAMHAE_KAKAO_KEY = "<키>";</script>`를 넣는다(키는 JSON 문자열로 이스케이프).
   - `window.NamhaeBus.app.kakaoSdkUrl(key) -> string` = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=<encodeURIComponent(key)>&autoload=false`.
   - `window.NamhaeBus.app.setKakaoLoader(fn)`: `fn(url) -> Promise<kakao 이름공간>`. 기본 로더는 `<script src=url>`을 붙이고 `kakao.maps.load` 콜백에서 `window.kakao`로 끝난다. 테스트는 가짜 로더를 넣는다.
