@@ -21,6 +21,7 @@ TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 PATTERN_ID_RE = re.compile(r"^(\d{3}(?:-\d)?)-(out|in|loop)(?:-(\d{4}))?$")
 MAX_NEIGHBOR_KM = 8.0  # 지금 데이터의 최댓값 6.84 km(194번 수산→단항마을)에 여유를 둔 값
 EXPECTED_ROUTES = {
+    "301", "302", "303", "304", "305", "306",
     "060", "401", "402", "403", "404", "405", "406", "407", "408",
     "101", "102",
     "050", "201-1", "201-2", "202", "203", "204",
@@ -29,6 +30,8 @@ EXPECTED_ROUTES = {
     "701", "040", "802", "803", "804", "805", "806", "194", "801",
 }
 LINE_PINS = {
+    "설천선": [("304", "06:10", "06:35"), ("302", "20:00", "20:31"), ("304", "06:40", "07:04"),
+              ("302", "20:40", "21:12"), ("306", "11:00", "11:41"), ("306", "11:41", "12:24")],
     "남면선": [("408", "06:20", "06:56"), ("402", "20:15", "21:05"), ("406", "06:50", "07:43"),
               ("408", "20:40", "21:10"), ("060", "06:45", "07:21"), ("407", "19:05", "20:01")],
     "서면선": [("101", "06:40", "07:37"), ("101", "20:00", "20:44"),
@@ -153,16 +156,21 @@ class TimetableDataTest(unittest.TestCase):
                 previous = stop
 
     def test_no_shared_printed_times(self):
-        # 번호가 같은 서로 다른 두 운행이 같은 정류장에 같은 인쇄 시각을 가지면 같은 차가 두 번 들어간 것이다.
-        seen = {}
+        # 감암처럼 한 운행이 끝나는 시각에 다른 운행이 바로 출발하는 경우만 허용한다.
+        visits = {}
         for i, trip in enumerate(self.trips):
             pattern = self.patterns[trip["pattern"]]
-            for name, t in zip(pattern["stops"], trip["times"]):
-                if t is None:
-                    continue
+            printed = [(name, t) for name, t in zip(pattern["stops"], trip["times"]) if t is not None]
+            for j, (name, t) in enumerate(printed):
                 key = (pattern["route"], name, t)
-                with self.subTest(key=key):
-                    self.assertIn(seen.setdefault(key, i), (i,))
+                position = "first" if j == 0 else "last" if j == len(printed) - 1 else "middle"
+                visits.setdefault(key, []).append((i, position))
+        for key, entries in visits.items():
+            if len(entries) == 1:
+                continue
+            with self.subTest(key=key, entries=entries):
+                self.assertCountEqual([position for _, position in entries], ["last", "first"])
+                self.assertNotEqual(entries[0][0], entries[1][0])
 
     def test_known_rows(self):
         def trips_of(pattern_prefix):
@@ -304,7 +312,7 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(routes, EXPECTED_ROUTES)
 
     def test_pattern_shape(self):
-        lines = {"남면선", "서면선", "고현선", "상주·미조선", "은점·미조선", "창선선"}
+        lines = {"설천선", "남면선", "서면선", "고현선", "상주·미조선", "은점·미조선", "창선선"}
         for pid, pattern in self.patterns.items():
             with self.subTest(pattern=pid):
                 m = PATTERN_ID_RE.match(pid)
@@ -325,7 +333,7 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(meta["contact"], "남흥여객 055-863-3506")
         self.assertEqual(
             [(s["line"], s["revision"]) for s in meta["sources"]],
-            [("남면선", "2025.10"), ("서면선", "2025.10"), ("고현선", "2025.10"),
+            [("설천선", "2025.12.22"), ("남면선", "2025.10"), ("서면선", "2025.10"), ("고현선", "2025.10"),
              ("상주·미조선", "2025.12"), ("은점·미조선", "2025.10"),
              ("창선선-1", "2026.08"), ("창선선-2", "2025.10")],
         )
