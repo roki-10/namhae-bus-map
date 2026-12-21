@@ -48,6 +48,29 @@
     return 6371 * 2 * Math.atan2(Math.sqrt(hav), Math.sqrt(1 - hav));
   }
 
+  function formatDistance(km) {
+    if (km < 1) {
+      var meters = km * 1000;
+      return '약 ' + Math.max(10, Math.round(meters / 10) * 10) + 'm';
+    }
+    if (km < 10) return '약 ' + (Math.round(km * 10) / 10).toFixed(1) + 'km';
+    return '약 ' + Math.round(km) + 'km';
+  }
+
+  function nearestStop(stops, point) {
+    var nearest = null;
+    stops.forEach(function (stop) {
+      if (!stop.located) return;
+      var km = distanceKm(point, stop);
+      if (!nearest || km < nearest.km) nearest = { stop: stop, km: km };
+    });
+    return nearest;
+  }
+
+  function kakaoDirectionsUrl(stop) {
+    return 'https://map.kakao.com/link/to/' + encodeURIComponent(stop.name) + ',' + stop.lat + ',' + stop.lng;
+  }
+
   function expandTrip(trip, pattern, stopsByName) {
     var stops = [];
     var visits = [];
@@ -104,6 +127,22 @@
     return { text: (visit.estimated ? '약 ' : '') + fmt(min), min: min };
   }
 
+  function waitMinutes(visit, baseMin) {
+    var minutes = displayDep(visit).min - baseMin;
+    return minutes < 0 ? null : minutes;
+  }
+
+  function formatWait(minutes, estimated, baseMin, baseIsNow) {
+    var prefix = baseIsNow ? '' : fmt(baseMin) + ' 기준 ';
+    if (minutes === 0) return prefix + '곧 출발';
+    var hours = Math.floor(minutes / 60);
+    var remainder = minutes % 60;
+    var parts = [];
+    if (hours) parts.push(hours + '시간');
+    if (remainder) parts.push(remainder + '분');
+    return prefix + (estimated ? '약 ' : '') + parts.join(' ') + (baseIsNow ? ' 남음' : '');
+  }
+
   function buildIndex(timetables, stops) {
     var stopsByName = indexStopsByName(stops);
     var stopsById = Object.create(null);
@@ -120,7 +159,11 @@
         visits: expandTrip(trip, pattern, stopsByName)
       };
     });
-    return { stopsByName: stopsByName, stopsById: stopsById, trips: trips };
+    var visitTrips = new Map();
+    trips.forEach(function (trip) {
+      trip.visits.forEach(function (visit) { visitTrips.set(visit, trip); });
+    });
+    return { stopsByName: stopsByName, stopsById: stopsById, trips: trips, visitTrips: visitTrips };
   }
 
   function resolveStopId(index, name) {
@@ -205,6 +248,36 @@
     return (latest ? -departureDiff : departureDiff) || a.arr.min - b.arr.min;
   }
 
+  function pruneJourneys(index, journeys) {
+    var best = new Map();
+    journeys.forEach(function (journey) {
+      var finalLeg = journey.legs[journey.legs.length - 1];
+      var key = index.visitTrips.get(finalLeg.to).tripIndex + ':' + journey.arr.min;
+      var previous = best.get(key);
+      if (!previous || displayDep(journey.dep).min > displayDep(previous.dep).min ||
+          (displayDep(journey.dep).min === displayDep(previous.dep).min &&
+           journey.legs.length < previous.legs.length)) best.set(key, journey);
+    });
+    var candidates = Array.from(best.values());
+    return candidates.filter(function (journey) {
+      var departure = displayDep(journey.dep).min;
+      return !candidates.some(function (other) {
+        var otherDeparture = displayDep(other.dep).min;
+        return otherDeparture >= departure && other.arr.min <= journey.arr.min &&
+          other.legs.length <= journey.legs.length &&
+          (otherDeparture > departure || other.arr.min < journey.arr.min ||
+           other.legs.length < journey.legs.length);
+      });
+    }).sort(compareJourneys);
+  }
+
+  function dayJourneys(index, from, to) {
+    var journeys = findJourneys(index, from, to, 0, { limit: Infinity, dedupe: 'boarding' });
+    return pruneJourneys(index, journeys).sort(function (a, b) {
+      return compareDepartures(a, b, false);
+    });
+  }
+
   function lastJourneys(index, from, to) {
     var journeys = findJourneys(index, from, to, 0, { transferMin: 5, limit: Infinity, dedupe: 'boarding' });
     var directJourneys = findJourneys(index, from, to, 0, {
@@ -229,10 +302,17 @@
     fmt: fmt,
     indexStopsByName: indexStopsByName,
     distanceKm: distanceKm,
+    formatDistance: formatDistance,
+    nearestStop: nearestStop,
+    kakaoDirectionsUrl: kakaoDirectionsUrl,
     expandTrip: expandTrip,
     displayDep: displayDep,
+    waitMinutes: waitMinutes,
+    formatWait: formatWait,
     buildIndex: buildIndex,
     findJourneys: findJourneys,
+    pruneJourneys: pruneJourneys,
+    dayJourneys: dayJourneys,
     lastJourneys: lastJourneys,
     firstJourney: firstJourney
   };
