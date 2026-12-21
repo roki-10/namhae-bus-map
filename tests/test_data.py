@@ -77,11 +77,19 @@ def time_at(trip, pattern, stop):
 
 
 class TimetableDataTest(unittest.TestCase):
+    FACTUAL_NOTES = {
+        ("700-out", None), ("700-in", None), ("802-in-1220", None),
+        ("805-loop-1725", None), (None, "감암"),
+    }
+
     @classmethod
     def setUpClass(cls):
         cls.data = load()
         cls.patterns = cls.data["patterns"]
         cls.trips = cls.data["trips"]
+        cls.stops = {s["id"]: s for s in json.loads(
+            (ROOT / "data" / "stops.json").read_text(encoding="utf-8")
+        )}
 
     def trip_label(self, i, trip):
         return f"trip #{i} ({trip.get('pattern')}, first {trip['times'][0]})"
@@ -104,10 +112,63 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:43")), 1)
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:40")), 0)
 
+    def test_601_1750_split(self):
+        for pid, pattern in self.patterns.items():
+            if pattern["line"] == "은점·미조선":
+                self.assertNotIn("loop", pid)
+        endpoints = []
+        for trip in self.trips:
+            pattern = self.patterns[trip["pattern"]]
+            if pattern["route"] == "601":
+                endpoints.append((pattern["stops"][0], trip["times"][0],
+                                  pattern["stops"][-1], trip["times"][-1]))
+        self.assertIn(("미조·사항", "17:00", "남해공용터미널", "17:50"), endpoints)
+        self.assertIn(("남해공용터미널", "17:50", "미조·사항", "18:43"), endpoints)
+
+    def test_030_samdong_separate(self):
+        name = "삼동면사무소(030번)"
+        for pid, pattern in self.patterns.items():
+            if pattern["route"] == "030":
+                self.assertIn(name, pattern["stops"], pid)
+                self.assertNotIn("삼동면사무소", pattern["stops"], pid)
+            else:
+                self.assertNotIn(name, pattern["stops"], pid)
+        self.assertIs(self.stops[name]["approx"], True)
+        self.assertNotIn("approx", self.stops["삼동면사무소"])
+
+    def test_wangji_split(self):
+        dongheung, school = "왕지(동흥 쪽)", "왕지(양모리학교 쪽)"
+        for pid, pattern in self.patterns.items():
+            stops = pattern["stops"]
+            self.assertNotIn("왕지", stops, pid)
+            if pattern["route"] in ("303", "306"):
+                self.assertIn(dongheung, stops, pid)
+                self.assertNotIn(school, stops, pid)
+            if pattern["route"] == "302" and pid != "302-in-0715":
+                self.assertIn(school, stops, pid)
+                self.assertNotIn(dongheung, stops, pid)
+        for name, lat, lng in [(dongheung, 34.94092, 127.90520), (school, 34.93550, 127.90688)]:
+            self.assertAlmostEqual(self.stops[name]["lat"], lat, delta=0.001)
+            self.assertAlmostEqual(self.stops[name]["lng"], lng, delta=0.001)
+
+    def test_0715_both_paths(self):
+        pattern = self.patterns["302-in-0715"]
+        regular = self.patterns["302-in"]["stops"]
+        self.assertEqual(pattern["stops"], [
+            "감암", "노량·충렬사", "수원늘", "왕지(양모리학교 쪽)", "문의·양모리학교",
+            "왕지(동흥 쪽)", "동흥", "문의마을앞",
+        ] + regular[regular.index("문의마을앞") + 1:])
+        trips = [t for t in self.trips if t["pattern"] == "302-in-0715"]
+        self.assertEqual(len(trips), 1)
+        self.assertEqual(trips[0]["times"][:8], [
+            "07:15", "07:20", None, None, None, "07:24", None, None,
+        ])
+        self.assertEqual(time_at(trips[0], pattern, "남양"), "07:29")
+
     def test_306_out_serves_suwonneul(self):
         stops = self.patterns["306-out"]["stops"]
-        i = stops.index("왕지")
-        self.assertEqual(stops[i:i + 3], ["왕지", "수원늘", "노량·충렬사"])
+        i = stops.index("왕지(동흥 쪽)")
+        self.assertEqual(stops[i:i + 3], ["왕지(동흥 쪽)", "수원늘", "노량·충렬사"])
         trips = [t for t in self.trips if t["pattern"] == "306-out" and t["times"][0] == "11:00"]
         self.assertEqual(len(trips), 1)
         self.assertIsNone(trips[0]["times"][i + 1])
@@ -119,14 +180,16 @@ class TimetableDataTest(unittest.TestCase):
 
     def test_407_1905_skips_unconfirmed_village_stop(self):
         self.assertNotIn("연죽마을앞", self.patterns["407-loop"]["stops"])
-        self.assertIn({
-            "pattern": "407-loop", "stop": None,
-            "text": "터미널에서 19:05에 출발하는 407번은 시간표상 연죽에서 서상까지 3분뿐이라 연죽마을 안으로 들어가지 않을 수 있습니다. 그래서 연죽마을앞에는 이 버스를 표시하지 않습니다.",
-        }, self.data["meta"]["notes"])
-        self.assertIn({
-            "pattern": None, "stop": "연죽마을앞",
-            "text": "터미널에서 19:05에 출발하는 407번은 연죽마을앞에 서지 않을 수 있습니다. 이 버스를 기다리기 전에 남흥여객(055-863-3506)에 확인하세요.",
-        }, self.data["meta"]["notes"])
+
+    def test_408_2040_skips_mujigae(self):
+        self.assertNotIn("무지개", self.patterns["408-in-2040"]["stops"])
+
+    def test_sangga_approx_location(self):
+        a, b, s = self.stops["덕월리"], self.stops["남구마을입구"], self.stops["상가"]
+        self.assertEqual((s["located"], s["approx"]), (True, True))
+        self.assertAlmostEqual(s["lat"], (a["lat"] + b["lat"]) / 2, places=6)
+        self.assertAlmostEqual(s["lng"], (a["lng"] + b["lng"]) / 2, places=6)
+        self.assertNotIn("approx", a)
 
     def test_times_align(self):
         for i, trip in enumerate(self.trips):
@@ -155,8 +218,7 @@ class TimetableDataTest(unittest.TestCase):
                 self.assertIsNotNone(trip["times"][-1], self.trip_label(i, trip))
 
     def test_consecutive_located_stops_are_close(self):
-        stops = json.loads((ROOT / "data" / "stops.json").read_text(encoding="utf-8"))
-        by_alias = {alias: stop for stop in stops for alias in stop["aliases"]}
+        by_alias = {alias: stop for stop in self.stops.values() for alias in stop["aliases"]}
         for pid, pattern in self.patterns.items():
             previous = None
             for name in pattern["stops"]:
@@ -229,20 +291,9 @@ class TimetableDataTest(unittest.TestCase):
         for stop in ("미조·사항", "상주", "이동", "남해공용터미널"):
             self.assertIn(stop, pattern["stops"])
 
-    def test_known_source_conflicts(self):
-        # U4: 806 가인 is printed "14:40" between 수산 11:30 and 11:52; stored as
-        # null, with the conflict recorded in meta.notes.
-        stops = self.patterns["806-out"]["stops"]
-        trips = [t for t in self.trips if t["pattern"] == "806-out"]
-        self.assertTrue(trips)
-        for t in trips:
-            self.assertIsNone(t["times"][stops.index("가인")])
-        notes = self.data["meta"]["notes"]
-        self.assertTrue(any(n["pattern"] == "806-out" and n["stop"] == "가인" for n in notes))
-        self.assertTrue(all(
-            n["text"].startswith("806번 가인: ")
-            for n in notes if n["pattern"] == "806-out" and n["stop"] == "가인"
-        ))
+    def test_806_gain_typo_fixed(self):
+        trip = next(t for t in self.trips if t["pattern"] == "806-out")
+        self.assertEqual(time_at(trip, self.patterns["806-out"], "가인"), "11:40")
 
     def test_804_1050_common_stops_only(self):
         variant = self.patterns["804-in-1320"]
@@ -263,10 +314,6 @@ class TimetableDataTest(unittest.TestCase):
             ("부두주차장", "10:50"), ("대방사거리", "10:53"), ("단항", "10:56"),
             ("율도", "11:02"), ("지족", "11:20"),
         ])
-        self.assertIn({
-            "pattern": "804-in-1050", "stop": None,
-            "text": "804번 부두주차장 10:50 출발은 시간표에 옥천·수산 시각이 없고 걸리는 시간이 짧아 그 정류장을 지나지 않을 수 있어요. 두 경로에 공통인 정류장만 표시합니다.",
-        }, self.data["meta"]["notes"])
 
     def test_804_1320_preserves_full_variant_and_printed_times(self):
         pattern = self.patterns["804-in-1320"]
@@ -309,6 +356,10 @@ class TimetableDataTest(unittest.TestCase):
                     (stop, time) for stop, time in zip(stops, trips[0]["times"])
                     if time is not None
                 ], printed)
+
+    def test_only_factual_notes(self):
+        pairs = [(n["pattern"], n["stop"]) for n in self.data["meta"]["notes"]]
+        self.assertCountEqual(pairs, self.FACTUAL_NOTES)
 
     def test_notes_shape(self):
         notes = self.data["meta"]["notes"]

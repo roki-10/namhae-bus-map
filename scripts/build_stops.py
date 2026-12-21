@@ -45,6 +45,14 @@ def far_candidate_names(
     )
 
 
+def _center(points):
+    """Average every selected CSV row, including coincident records."""
+    return _Candidate((
+        math.fsum(p.point[0] for p in points) / len(points),
+        math.fsum(p.point[1] for p in points) / len(points),
+    ), any(p.has_namhae for p in points))
+
+
 def _clusters(points, threshold):
     """Deterministic complete-link groups; no distant endpoints via chains.
 
@@ -59,21 +67,24 @@ def _clusters(points, threshold):
                 break
         else:
             groups.append([point])
-    return sorted(_Candidate((
-        math.fsum(p.point[0] for p in group) / len(group),
-        math.fsum(p.point[1] for p in group) / len(group),
-    ), any(p.has_namhae for p in group)) for group in groups)
+    return sorted(_center(group) for group in groups)
 
 
-def _read_candidates(csv_path, names):
+def _read_candidates(csv_path, names, csv_ids):
     rows_by_name = defaultdict(list)
+    rows_by_id = defaultdict(list)
     with Path(csv_path).open(encoding="cp949", newline="") as stream:
         reader = csv.DictReader(stream)
         required = {"정류장명", "위도", "경도", "도시명"}
+        if csv_ids:
+            required.add("모바일단축번호")
         if not required <= set(reader.fieldnames or []):
             raise ValueError("CSV requires columns: " + ", ".join(sorted(required)))
         for row in reader:
-            if row["도시명"] not in CITIES or row["정류장명"] not in names:
+            if row["도시명"] not in CITIES:
+                continue
+            name, csv_id = row["정류장명"], row.get("모바일단축번호")
+            if name not in names and csv_id not in csv_ids:
                 continue
             try:
                 point = float(row["위도"]), float(row["경도"])
@@ -81,10 +92,43 @@ def _read_candidates(csv_path, names):
                 continue
             if (all(math.isfinite(value) for value in point)
                     and -90 <= point[0] <= 90 and -180 <= point[1] <= 180):
-                rows_by_name[row["정류장명"]].append(
-                    _Candidate(point, row["도시명"] == "경상남도 남해군")
-                )
-    return rows_by_name
+                candidate = _Candidate(point, row["도시명"] == "경상남도 남해군")
+                if name in names:
+                    rows_by_name[name].append(candidate)
+                if csv_id in csv_ids:
+                    rows_by_id[csv_id].append(candidate)
+    missing = csv_ids - rows_by_id.keys()
+    if missing:
+        raise ValueError("No valid CSV row for 모바일단축번호: " + ", ".join(sorted(missing)))
+    return rows_by_name, rows_by_id
+
+
+def _stop_candidates(csv_path, name_map, names):
+    """Group name matches by proximity, but keep each explicit ID selection together."""
+    pins = {}
+    for name, entry in name_map.items():
+        if isinstance(entry, dict) and set(entry) == {"csv_ids"}:
+            entry = entry["csv_ids"]
+            pins[name] = entry
+        if (not isinstance(entry, list) or not entry
+                or not all(isinstance(value, str) and value for value in entry)):
+            raise ValueError(f"Expected a nonempty list of CSV names or csv_ids: {name}")
+
+    by_name = {name: name_map.get(name, [name]) for name in names if name not in pins}
+    by_id = {name: pins[name] for name in names if name in pins}
+    rows_by_name, rows_by_id = _read_candidates(
+        csv_path,
+        {value for values in by_name.values() for value in values},
+        {value for values in by_id.values() for value in values},
+    )
+    candidates = {}
+    for name, csv_names in by_name.items():
+        rows = [p for key in dict.fromkeys(csv_names) for p in rows_by_name[key]]
+        candidates[name] = _clusters(rows, 300)
+    for name, csv_ids in by_id.items():
+        rows = [p for key in dict.fromkeys(csv_ids) for p in rows_by_id[key]]
+        candidates[name] = [_center(rows)]
+    return candidates
 
 
 def _neighbors(name, patterns, located):
@@ -153,31 +197,23 @@ def _locate(candidates, patterns):
             return located
 
 
-def _build(csv_path, names_path, timetables_path):
+def _build(csv_path, names_path, timetables_path, approx_path=None):
     with Path(names_path).open(encoding="utf-8") as stream:
         name_map = json.load(stream)
     with Path(timetables_path).open(encoding="utf-8") as stream:
         patterns = list(json.load(stream)["patterns"].values())
+    approx = {}
+    if approx_path is not None:
+        with Path(approx_path).open(encoding="utf-8") as stream:
+            approx = json.load(stream)
     pattern_counts = Counter()
     lines = defaultdict(set)
     for pattern in patterns:
         for name in set(pattern["stops"]):
             pattern_counts[name] += 1
             lines[name].add(pattern["line"])
-    for name, csv_names in name_map.items():
-        if (not isinstance(csv_names, list) or not csv_names
-                or not all(isinstance(candidate, str) and candidate for candidate in csv_names)):
-            raise ValueError(f"CSV candidates must be a nonempty string list: {name}")
     printed_names = sorted(pattern_counts)
-    candidate_names = {name: name_map.get(name, [name]) for name in printed_names}
-    csv_rows = _read_candidates(csv_path, {
-        candidate for names in candidate_names.values() for candidate in names
-    })
-    candidates = {
-        name: _clusters([point for candidate in dict.fromkeys(csv_names)
-                         for point in csv_rows[candidate]], 300)
-        for name, csv_names in candidate_names.items()
-    }
+    candidates = _stop_candidates(csv_path, name_map, [n for n in printed_names if n not in approx])
     located = _locate(candidates, patterns)
 
     def canonical_order(name):
@@ -201,6 +237,13 @@ def _build(csv_path, names_path, timetables_path):
     for group in groups:
         canonical = min(group, key=canonical_order)
         point = located.get(canonical)
+        # Add estimates after resolution and merging so a midpoint cannot
+        # influence CSV selection or become an alias of a nearby real stop.
+        if canonical in approx:
+            a, b = approx[canonical]["between"]
+            if a not in located or b not in located:
+                raise ValueError(f"Approximate stop {canonical} needs located anchors: {a}, {b}")
+            point = tuple((x + y) / 2 for x, y in zip(located[a], located[b]))
         # Retain the canonical name's CSV cluster average as the stop location.
         # The 150 m rule is checked on original, unrounded coordinates, not a
         # moving group centroid that could admit distant names transitively.
@@ -209,6 +252,7 @@ def _build(csv_path, names_path, timetables_path):
             "lat": round(point[0], 6) if point is not None else None,
             "lng": round(point[1], 6) if point is not None else None,
             "located": point is not None,
+            **({"approx": True} if canonical in approx else {}),
             "lines": sorted(set().union(*(lines[name] for name in group))),
             "aliases": sorted(group),
         })
@@ -217,14 +261,15 @@ def _build(csv_path, names_path, timetables_path):
     return sorted(stops, key=lambda stop: stop["id"]), sorted(merges), candidates
 
 
-def build_stops(csv_path, names_path, timetables_path) -> list[dict]:
+def build_stops(csv_path, names_path, timetables_path, approx_path=None) -> list[dict]:
     """Return sorted map stops, preserving every printed name once in aliases.
 
-    Explicit name-map entries override exact matching. CSV names not listed
-    in a mapping are never guessed or matched with fuzzy spelling rules.
+    Name-map lists override exact matching. A csv_ids mapping selects the
+    specified 모바일단축번호 rows as one anchor independent of route neighbors.
     Unknown names and ambiguities without a unique route anchor stay null.
+    Names in approx_path bypass CSV matching and use two located stops' midpoint.
     """
-    return _build(csv_path, names_path, timetables_path)[0]
+    return _build(csv_path, names_path, timetables_path, approx_path)[0]
 
 
 def main():
@@ -232,7 +277,8 @@ def main():
     parser.add_argument("csv_path", type=Path, help="Official national bus-stop CSV (CP949)")
     args = parser.parse_args()
     stops, merges, candidates = _build(
-        args.csv_path, ROOT / "data" / "stop-names.json", ROOT / "data" / "timetables.json"
+        args.csv_path, ROOT / "data" / "stop-names.json", ROOT / "data" / "timetables.json",
+        ROOT / "data" / "stop-approx.json",
     )
     output = ROOT / "data" / "stops.json"
     with output.open("w", encoding="utf-8", newline="\n") as stream:
