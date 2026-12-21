@@ -529,9 +529,10 @@
     eq(first.legs[0].route, '501');
   });
 
-  test('real data: first 지족 → 남해공용터미널 uses printed 08:07', function () {
+  test('real data: first 지족 → 남해공용터미널 uses printed 07:03 on 602', function () {
     var first = E.firstJourney(realIndex(), '지족', '남해공용터미널');
-    eq(E.displayDep(first.dep).text, '08:07');
+    eq(first.legs[0].route, '602');
+    eq(E.displayDep(first.dep).text, '07:03');
     eq(first.dep.estimated, false);
   });
 
@@ -545,9 +546,10 @@
     eq(E.displayDep(last.overall.dep).text, '약 19:37');
   });
 
-  test('real data: last direct 지족 → 삼동면사무소 uses printed 19:20', function () {
+  test('real data: last direct 지족 → 삼동면사무소 uses printed 20:33 on 601', function () {
     var last = E.lastJourneys(realIndex(), '지족', '삼동면사무소');
-    eq(E.displayDep(last.direct.dep).text, '19:20');
+    eq(last.direct.legs[0].route, '601');
+    eq(E.displayDep(last.direct.dep).text, '20:33');
     eq(last.direct.dep.estimated, false);
   });
 
