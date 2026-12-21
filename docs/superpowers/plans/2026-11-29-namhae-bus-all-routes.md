@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 남해군 군내버스 시간표 이미지 8장의 노선을 모두 넣고, 화면을 [지금 버스]·[전체 시간표] 두 페이지와 글자 크기 설정으로 나눈 뒤, GitHub Pages 공개 주소로 자동 배포한다.
+**Goal:** 남해군 군내버스 시간표 이미지 8장의 노선을 모두 넣고, 폰을 열자마자 내 위치에서 가고 싶은 곳까지 지금 탈 버스가 보이는 화면(세그먼트 [지금 버스 | 전체 시간표 | 지도], 정류장 추천, 홈 화면 앱)을 만든 뒤, GitHub Pages 공개 주소로 자동 배포한다.
 
-**Architecture:** 데이터(`data/timetables.json`, `data/stops.json`)와 순수 JS 엔진(`src/engine.js`)은 지금 구조를 그대로 넓힌다. 화면(`src/app.js`, `src/index.html`)은 한 파일 안에서 주소 해시(`#now`, `#timetable`)로 페이지를 바꾼다. `scripts/build.py`가 지금의 조각(`dist/namhae-bus.html`)과 Pages용 완전한 문서(`site/index.html`)를 함께 만들고, GitHub Actions가 `main`에서 배포한다.
+**Architecture:** 데이터(`data/timetables.json`, `data/stops.json`)와 순수 JS 엔진(`src/engine.js`)은 지금 구조를 그대로 넓힌다. 화면(`src/app.js`, `src/index.html`)은 한 파일 안에서 주소 해시(`#now`, `#timetable`, `#map`)로 화면을 바꾼다. `scripts/build.py`가 지금의 조각(`dist/namhae-bus.html`)과 Pages용 완전한 문서(`site/index.html`, 홈 화면 앱 파일 포함)를 함께 만들고, GitHub Actions가 `main`에서 배포한다.
 
 **Tech Stack:** 빌드 도구 없는 HTML/CSS/JS, Leaflet 1.9.4(cdnjs), Python 3 표준 라이브러리, 헤드리스 Chrome 테스트, GitHub Actions + GitHub Pages
 
-**Spec:** `docs/superpowers/specs/2026-11-29-namhae-bus-all-routes-design.md` (이전 설계 `docs/2026-11-29-namhae-bus-map-design.md`의 규칙도 그대로 유효하다)
+**Spec:** `docs/superpowers/specs/2026-11-29-namhae-bus-all-routes-design.md` (이전 설계 `docs/2026-11-29-namhae-bus-map-design.md`의 규칙도 그대로 유효하다). 화면은 `docs/superpowers/specs/2026-12-21-namhae-bus-phone-screen-design.md`가 앞의 설계를 바꾼다(작업 7~9B).
 
 ## Global Constraints
 
@@ -18,16 +18,21 @@
 - 노선 번호는 이미지에 인쇄된 그대로 쓴다(앞자리 0 포함 `030`·`050`·`060`, 하이픈 번호 `201-1`·`201-2`). 패턴 id는 `<번호>-<out|in|loop>[-HHMM]`이고, id를 쪼개 읽는 코드를 만들지 않는다(번호는 `route` 필드에서 읽는다).
 - 원본 이미지는 `source-images/`, 정류장 CSV는 `stops_download/station20261109.csv`에 있다(둘 다 커밋 금지). 설천선 이미지(7016×9922)는 `bash scripts/crop_image.sh <이미지> <x> <y> <w> <h> <배율> <out.png>`로 잘라 원본 해상도 이상으로 읽는다.
 - 빈칸 규칙: 그 번호 노선도에 정류장이 있으면 `null`(추정), 없으면 패턴에 넣지 않는다. 화살표(←, →)가 붙은 칸의 시각은 노선도 순서에 맞는 정류장에 넣는다. 각 운행의 인쇄 시각은 정류장 순서대로 늘어나야 한다(기존 테스트).
-- 한 차의 운행이 표 두 줄에 걸치면(예: "터미널행" 줄과 "터미널발" 줄) 운행 하나로 합친다. 같은 운행이 두 이미지에 나오면(같은 번호, 같은 정류장에 같은 인쇄 시각) 하나로 합쳐 인쇄 시각을 모두 담는다. 두 이미지의 시각이 다르면 그 번호의 노선도가 있는 이미지 쪽 시각을 쓰고 `meta.notes`에 남긴다.
+- 한 차의 운행이 표 두 줄에 걸치면(예: "터미널행" 줄과 "터미널발" 줄) 운행 하나로 합친다. 같은 운행이 두 이미지에 나오면(같은 번호, 같은 정류장에 같은 인쇄 시각) 하나로 합쳐 인쇄 시각을 모두 담는다. 두 이미지의 시각이 다르면 그 번호의 노선도가 있는 이미지 쪽 시각을 쓰고 보고서의 우려 사항에 적는다.
+- 애매한 시간표 판단(서는지 불분명한 정류장, 두 이미지의 다른 시각, 오타, 모르는 위치, 번호와 색이 다름)은 `meta.notes`에 쓰지 않는다. 보고서의 우려 사항에 선택지와 함께 적고, 컨트롤러가 사용자에게 묻는다(사용자, 2026-12-21). 사실 안내(예: 700번이 지족에서 802번으로 이어짐)는 `meta.notes`에 쓴다.
 - 정류장 이름: 같은 장소면 `data/stops.json`의 기존 이름을 쓴다(예: `남해공용터미널`, `남해전통시장`, `사거리`, `효자문삼거리`, `유배문학관`, `이동`, `지족`). 같은 이름의 다른 장소는 `이름(면)`으로 적고 `data/stop-names.json`에서 CSV 이름으로 대응시킨다(설계 6절의 판단 기준).
 - 좌표는 `python -I scripts/build_stops.py stops_download/station20261109.csv`로만 만든다.
 - 갈아타기 규칙은 바꾸지 않는다: 1회, 두 버스 모두 인쇄 시각이 있는 정류장, 최소 5분.
 - 남은 시간 문구(정확히): `곧 출발`, `12분 남음`, `약 12분 남음`, `1시간 남음`, `1시간 5분 남음`, `16:00 기준 12분`, `16:00 기준 약 12분`, `16:00 기준 곧 출발`.
 - 거리 문구(정확히): 1 km 미만은 10 m 단위 반올림(최소 10 m) `약 150m`, 1 km 이상 10 km 미만은 `약 1.2km`, 10 km 이상은 `약 12km`. 1 km를 넘으면 경고 문구를 붙인다.
-- 글자 크기: 저장 키 `namhae-bus.fontSize`, 값 `normal`(17px)·`large`(20px)·`larger`(24px)·`largest`(28px), 기본 `normal`. 루트 글자 크기만 바꾸고 나머지 크기는 `rem`/`em`으로 따라가게 한다. 저장소를 쓸 수 없으면 그 방문 동안만 적용한다.
-- 페이지 주소: `#now`(기본), `#timetable`. 설정은 대화상자이며 주소를 바꾸지 않는다.
+- 글자 크기: 저장 키 `namhae-bus.fontSize`, 값 `small`(14px)·`normal`(16px)·`large`(19px)·`largest`(22px), 기본 `normal`. 저장된 값이 이 넷이 아니면(예: 예전 `larger`) `normal`로 본다. 루트 글자 크기만 바꾸고 나머지 크기는 `rem`/`em`으로 따라가게 한다. 남은 시간은 `1.25rem`, 제목은 `1.125rem`. 저장소를 쓸 수 없으면 그 방문 동안만 적용한다.
+- 화면 주소: `#now`(기본), `#timetable`, `#map`. 섹션 id가 주소와 같다(`now`, `timetable`, `map`). Leaflet 지도 상자의 id는 `bus-map`. 화면은 요약 줄 아래 세그먼트 `[지금 버스 | 전체 시간표 | 지도]`로 바꾼다. 설정(⚙)은 대화상자이며 주소를 바꾸지 않는다.
+- 저장 키(모두 그 기기에만, 저장소 접근은 try/catch): `namhae-bus.fontSize`, `namhae-bus.lastFrom`, `namhae-bus.lastTo`(정류장 id), `namhae-bus.recentTo`(id JSON 배열, 최신순 최대 3개), `namhae-bus.homeHintDismissed`(`"1"`).
+- 위치는 앱을 열 때 한 번 확인한다(`getCurrentPosition`, `timeout` 8000ms, `maximumAge` 300000ms). 위치 값은 기기 밖으로 보내지 않는다.
 - 카카오맵 길 찾기 링크: `https://map.kakao.com/link/to/<encodeURIComponent(이름)>,<위도>,<경도>`, 새 탭(`target="_blank" rel="noopener"`).
-- 누르는 곳은 높이 48px 이상, 글자와 배경의 명암 대비는 WCAG AA 이상, 라이트·다크 모두.
+- 여백은 `8px`·`16px`·`24px`만 쓴다(CSS 변수 `--gap-in: 8px`, `--pad: 16px`, `--gap-out: 24px`). 한 묶음 안 8px, 묶음 사이 24px, 화면 양옆과 칸 안쪽 16px. 모든 글줄은 같은 왼쪽 세로줄에서 시작한다(가운데 정렬·들여쓰기·오른쪽 정렬 글 없음). 아이콘 버튼(⚙, ⛶, ✕)만 오른쪽 끝.
+- 색: 라이트 `--bg #F5F8FC` `--surface #FFFFFF` `--fg #1A2433` `--muted #4A5668` `--line #C9D3E0` `--accent #1769E0` `--accent-soft #EAF2FD` `--on-accent #FFFFFF`, 다크 `--bg #0F1722` `--surface #182231` `--fg #E8EEF6` `--muted #A9B6C8` `--line #2E3B4E` `--accent #7DB3FF` `--accent-soft #1B2A40` `--on-accent #0F1722`. 노선 배지는 패턴 `color`.
+- 누르는 곳은 높이 44px 이상, 글자와 배경의 명암 대비는 WCAG AA 이상(흐리게 보이는 지난 버스도 `--muted`로 4.5:1 이상), 라이트·다크 모두.
 - 외부 라이브러리는 지금처럼 Leaflet 1.9.4(cdnjs)만 쓴다. Python은 표준 라이브러리만 쓴다.
 - 실행 환경: 구현 환경(Codex)에는 인터넷, GitHub 로그인, Chrome이 없을 수 있다. 브라우저 테스트(`bash scripts/run_js_tests.sh`, `bash scripts/run_ui_tests.sh`, `bash scripts/run_pair_check.sh`)와 GitHub 작업(Pages 설정, PR)은 컨트롤러(Claude)가 실행한다. Python은 `python -I`로 실행한다.
 - 테스트 명령: Python `python -I -m unittest discover -s tests -p "test_*.py"`(끝에 `OK`), 엔진 `bash scripts/run_js_tests.sh`(출력 `PASS <개수>`).
@@ -35,10 +40,10 @@
 ## Review Focus
 
 1. **두 이미지에 같은 버스가 나오는 경우**: 서면선 표의 406·407번(남면선 소속)과 은점·미조선 표의 700번(지족에서 창선선 802·805번으로 이어지는 같은 차). 같은 버스가 결과에 두 번 나오면 안 된다. → Task 1 `test_no_shared_printed_times`, Task 3의 406·407 개수 테스트.
-2. **순환선과 화살표 칸**: 030·050·060·101·102·201-1·201-2·407 등. 터미널이 처음과 끝에 두 번 나오는 패턴에서 출발은 앞 방문, 도착은 뒤 방문으로 잡혀야 한다. → Task 3 엔진 테스트 `loop 101 terminal to 서상`.
+2. **정류장 이름을 틀리게 치거나 일부·초성만 칠 때**: 한 글자 틀린 이름(`남해공용터미날`), 초성(`ㄴㅎㄱㅇㅌㅁㄴ`), 다른 이름, 띄어쓰기·가운뎃점 차이에도 비슷한 정류장이 추천돼야 하고, 아무것도 맞지 않으면 빈 목록이 아니라 "비슷한 정류장이 없어요"가 보여야 한다. → Task 7A `suggestStops typo/chosung`, `ui: no suggestion message`.
 3. **오늘 버스가 끝난 뒤(예: 22:30)**: [지금 버스]가 빈 화면이 아니라 "오늘 남은 버스가 없어요"와 내일 첫차를 보여 준다(지금 앱의 `tomorrow-first` 동작 유지). → Task 8 `ui: after last bus`.
-4. **가장 큰 글자로 좁은 폰에서 볼 때**: 28px, 폭 360px에서 긴 정류장 이름과 "1시간 5분 남음"이 줄바꿈되고 가로 스크롤이 생기지 않아야 한다. → Task 7 `ui: no horizontal scroll at largest`.
-5. **내 위치가 남해 밖이거나 권한이 거부될 때**: 1 km 넘게 떨어진 정류장을 아무 안내 없이 출발로 정하지 않고, 거부되면 이름 검색으로 안내한다. → Task 6 `nearestStop far point`, Task 8 `ui: far location warns`.
+4. **가장 큰 글자로 좁은 폰에서 볼 때**: 22px, 폭 360px에서 긴 정류장 이름과 "1시간 5분 남음"이 가로 스크롤 없이 보이고, 기본 크기(16px)에서는 남은 시간이 한 줄이어야 한다. → Task 7 `ui: no horizontal scroll at largest`, Task 8 `ui: wait text one line`.
+5. **내 위치가 남해 밖이거나 권한이 거부될 때**: 앱을 열 때 1 km 넘게 떨어진 정류장을 아무 안내 없이 출발로 정하지 않고, 거부되면 마지막 출발 정류장(없으면 펼친 입력 칸)으로 시작한다. → Task 6 `nearestStop far point`, Task 8 `ui: far location warns`, `ui: location denied falls back`.
 
 ---
 
@@ -236,6 +241,66 @@ def printed_span(trip):
 - [ ] **Step 4: 실행** — Python `OK`, 컨트롤러가 엔진 테스트 `PASS` 확인.
 - [ ] **Step 5: 커밋** — `data: transcribe 설천선 timetable`
 
+### Task 5A: 사용자 결정 반영 — 애매한 안내 글 지우기와 데이터 고치기
+
+**Files:**
+- Modify: `data/timetables.json`, `scripts/build_stops.py`, `data/stops.json`(재생성), `tests/test_data.py`, `tests/test_build_stops.py`
+- Create: `data/stop-approx.json`
+
+**Interfaces:**
+- Produces:
+  - `data/stop-approx.json`: `{"<정류장 이름>": {"between": ["<정류장 이름>", "<정류장 이름>"]}}`.
+  - `build_stops(csv_path, names_path, timetables_path, approx_path=None) -> list[dict]`. `approx_path`의 이름은 CSV에서 찾지 않는다. 대신 `between` 두 정류장(이미 위치가 확인된 것)의 위도·경도 평균을 좌표로 쓰고 `"located": true, "approx": true`를 붙인다. 다른 기록에는 `approx` 키가 없다. `main()`은 `data/stop-approx.json`을 넘긴다.
+  - Task 9A가 `approx`를 읽는다.
+
+사용자 결정(2026-12-21, 진행 기록 "User decisions" UD1~UD7). 패턴과 운행은 아래 2번 말고는 그대로 둔다.
+1. `meta.notes`에서 (`pattern`, `stop`)이 다음인 항목을 모두 지운다.
+   - (`504-in-1950`, null), (`806-out`, `가인`), (null, `삼동면사무소`), (`806-out`, null), (`804-in-1050`, null)
+   - (null, `상가`), (null, `두곡`), (`406-in-0650`, null) 두 개, (`408-in-2040`, null), (null, `무지개`), (null, null)
+   - (`101-loop-1235`, `연죽마을앞`), (`202-out`·`202-in`·`203-out`·`203-in`·`204-out`·`204-in`, null), (`407-loop`, null), (null, `연죽마을앞`)
+2. `806-out` 운행의 `가인`을 `null`에서 `"11:40"`으로 바꾼다. 인쇄된 14:40은 오타이고, 앞뒤 수산 시각은 11:30과 11:52다.
+3. `data/stop-approx.json` = `{"상가": {"between": ["덕월리", "남구마을입구"]}}`.
+4. 작업 4·5에서 나온 애매한 점에 대한 사용자 답은 컨트롤러가 이 작업의 지시서 끝에 붙인다.
+
+- [ ] **Step 1: 테스트 작성** — `tests/test_data.py`(`TimetableDataTest`):
+
+```python
+    FACTUAL_NOTE_PATTERNS = {"700-out", "700-in", "802-in-1220", "805-loop-1725"}
+
+    def test_only_factual_notes(self):
+        for note in self.data["meta"]["notes"]:
+            self.assertIn(note["pattern"], self.FACTUAL_NOTE_PATTERNS, note)
+
+    def test_806_gain_typo_fixed(self):
+        trip = next(t for t in self.trips if t["pattern"] == "806-out")
+        self.assertEqual(time_at(trip, self.patterns["806-out"], "가인"), "11:40")
+
+    def test_sangga_approx_location(self):
+        stops = {s["id"]: s for s in json.loads((ROOT / "data" / "stops.json").read_text(encoding="utf-8"))}
+        a, b, s = stops["덕월리"], stops["남구마을입구"], stops["상가"]
+        self.assertEqual((s["located"], s["approx"]), (True, True))
+        self.assertAlmostEqual(s["lat"], (a["lat"] + b["lat"]) / 2, places=6)
+        self.assertAlmostEqual(s["lng"], (a["lng"] + b["lng"]) / 2, places=6)
+        self.assertNotIn("approx", a)
+```
+
+  기존 테스트 정리:
+  - 지운 안내 글을 확인하던 줄만 뺀다(`test_407_1905_skips_unconfirmed_village_stop` 등).
+  - 데이터 확인(407 패턴에 연죽마을앞 없음, 408-in-2040에 무지개 없음, 804·504 공통 정류장만)은 그대로 둔다.
+  - `time_at`이 다른 값(예: 정류장 이름)을 받는다면 그 함수의 실제 인자에 맞춘다.
+
+  `tests/test_build_stops.py`에 `test_approx_entry_uses_midpoint`를 더한다.
+  - 행 `A`(34.0, 128.0), `C`(34.002, 128.002), 정류장 순서 `A`, `B`, `C`, `approx_path` 파일 `{"B": {"between": ["A", "C"]}}`로 만든다.
+  - `B`가 `(34.001, 128.001)`, `located` true, `approx` true인지 확인한다.
+  - `B`가 CSV에 같은 이름으로 있어도 approx 좌표를 쓰는지 확인한다.
+- [ ] **Step 2: 실행** — Python 테스트 실패 확인.
+- [ ] **Step 3: 구현**
+  - 위 결정을 데이터에 반영한다.
+  - `build_stops.py`의 approx 처리를 넣는다.
+  - `python -I scripts/build_stops.py stops_download/station20261109.csv`로 `data/stops.json`을 다시 만든다.
+- [ ] **Step 4: 실행** — Python `OK`. 컨트롤러가 엔진 테스트 `PASS`를 확인하고, 806번 가인을 이미지와 대조한다.
+- [ ] **Step 5: 커밋** — `data: apply the user's timetable decisions and drop ambiguity notes`
+
 ### Task 6: 엔진 — 남은 시간, 하루 경로, 가까운 정류장
 
 **Files:**
@@ -306,73 +371,321 @@ def printed_span(trip):
 - [ ] **Step 4: 실행** — 엔진 테스트 `PASS`, Python `OK`.
 - [ ] **Step 5: 커밋** — `feat(engine): wait text, all-day journeys, nearest stop helpers`
 
-### Task 7: 화면 뼈대 — 공통 영역, 두 페이지, 글자 크기 설정
+### Task 7: 화면 뼈대 — 요약 줄, 세그먼트, 설정, 색·여백·글자
 
 **Files:**
-- Modify: `src/index.html`, `src/app.js`, `scripts/build.py`
+- Modify: `src/index.html`, `src/app.js`, `scripts/build.py`, `tests/test_build.py`
 - Create: `tests/ui.checks.js`, `scripts/run_ui_tests.sh`
-- Modify: `tests/test_build.py`
 
 **Interfaces:**
 - Produces:
-  - `build_site(repo_root, out_path) -> str` (`scripts/build.py`): 조각을 완전한 문서로 감싼다. `<!doctype html><html lang="ko"><head>`에 `<meta charset="utf-8">`, viewport(`width=device-width,initial-scale=1,viewport-fit=cover`), 조각 맨 앞의 `<title>`을 옮겨 넣고 본문에는 남기지 않는다. `__main__`은 `site/index.html`도 만든다. Task 10이 배포에 쓴다.
-  - `build_ui_test(repo_root, out_path) -> str`: `build_site` 결과의 `</body>` 앞에 `tests/ui.checks.js`를 넣은 `build/ui-test.html`.
-  - `window.NamhaeBus.app`(테스트용 훅): `showPage(name)`, `applyFontSize(value)`, `setClock(fn)`(`fn() -> "HH:MM"`, 기본은 서울 시각), `refresh()`.
-  - `scripts/run_ui_tests.sh`: 헤드리스 Chrome으로 `build/ui-test.html`을 폭 360px 창에서 열고 `#ui-result`의 `PASS <개수>` 또는 `FAIL <이름>: <내용>`을 출력한다(`run_js_tests.sh`와 같은 방식, `CHROME` 환경 변수 지원).
+  - `build_site(repo_root, out_path) -> str` (`scripts/build.py`): 조각을 완전한 문서로 감싼다.
+    - 머리 부분: `<!doctype html><html lang="ko"><head>`, `<meta charset="utf-8">`, viewport(`width=device-width,initial-scale=1,viewport-fit=cover`).
+    - 조각 맨 앞의 `<title>`을 `<head>`로 옮기고 본문에는 남기지 않는다.
+    - `__main__`은 `site/index.html`도 만든다. Task 9B와 Task 10이 쓴다.
+  - `build_ui_test(repo_root, out_path) -> str`: `build_site` 결과의 `</body>` 앞에 `tests/ui.checks.js`를 넣어 `build/ui-test.html`을 만든다.
+  - `scripts/run_ui_tests.sh`: 헤드리스 Chrome으로 `build/ui-test.html`을 폭 360px 창에서 연다.
+    - `#ui-result`의 `PASS <개수>` 또는 `FAIL <이름>: <내용>`을 출력한다.
+    - `run_js_tests.sh`와 같은 방식이고 `CHROME` 환경 변수를 받는다.
+    - `tests/ui.checks.js`의 `test(name, fn)`은 `fn`이 Promise를 돌려주면 기다린다.
+  - `window.NamhaeBus.app`(테스트용 훅):
+    - `showPage(name)` — `'now' | 'timetable' | 'map'`
+    - `applyFontSize(value)`
+    - `setClock(fn)` — `fn() -> "HH:MM"`, 기본은 서울 시각
+    - `setStops(fromId, toId)` — 사용자가 고른 것과 같은 경로
+    - `refresh()`
+    - `startup(options)` — 앱을 처음 열 때의 처리. `options.geolocation`은 `navigator.geolocation`과 같은 모양이고, 기본값이 그것이다.
 
-화면 구성(설계 5절·8절): 맨 위 공통 영역에 큰 [📍 내 위치에서 출발] 버튼, 출발·도착 입력, ⇅, 출발 시각. 그 아래 탭 [지금 버스] [전체 시간표](각각 `#now`, `#timetable` 섹션, 고른 정류장은 함께 쓴다). 오른쪽 위 ⚙ 버튼은 설정 대화상자(`<dialog>`)를 열고, 글자 크기 라디오 4개와 미리 보기 문장 "12분 남음 · 16:45 출발"을 보여 준다.
+화면 구성(보강 설계 1·4·6·9절). 위에서 아래로, 모두 왼쪽 세로줄에 맞춘다.
+1. 제목 "남해 버스"와 오른쪽 끝 ⚙.
+2. 요약 줄 `#summary`: `📍 상주(약 150m) → 남해공용터미널`. 위치를 쓰지 않았으면 📍와 거리를 빼고 `상주 → 남해공용터미널`.
+3. 요약 줄 아래 줄에 [바꾸기] 버튼. 누르면 `#planner`가 펼쳐지고 다시 누르면 접힌다. `aria-expanded`로 상태를 알린다.
+4. `#planner` 안의 순서: [📍 내 위치에서 출발], 출발 칸, 카카오맵 링크, 도착 칸, 최근 도착지 버튼(Task 8), ⇅, 출발 시각, [지금].
+5. 세그먼트 `role="tablist"`: 세 개의 `role="tab"` 버튼 `지금 버스`·`전체 시간표`·`지도`.
+   - 각각 `aria-controls`가 `now`·`timetable`·`map`을 가리킨다.
+   - 고른 칸은 `--accent` 바탕에 `--on-accent` 글씨이고 `aria-selected="true"`다.
+   - 누르면 `location.hash`를 바꾼다. 그래서 뒤로 가기로 이전 화면에 돌아간다.
+6. 섹션 `#now`·`#timetable`·`#map` 가운데 하나만 보인다. 나머지는 `hidden`.
+   - 지금의 지도 상자는 `#map` 섹션으로 옮기고 id를 `bus-map`으로 바꾼다.
+   - `<datalist>`는 Task 7A에서 없앤다.
+7. ⚙ 설정 대화상자(`<dialog>`):
+   - 글자 크기 세그먼트 4칸(`작게`·`보통`·`크게`·`아주 크게`)과 미리 보기 문장 "12분 남음 · 16:45 출발".
+   - 그 아래에 시간표 출처 목록, 문의 전화, 전체 안내 목록(`#source-list`, `#contact`, `#all-notes`를 여기로 옮긴다).
+8. 색·여백·글자 크기는 Global Constraints의 값을 CSS 변수로만 쓴다. `gap`/`padding`/`margin`에 다른 px 값을 쓰지 않는다(0은 허용).
 
-- [ ] **Step 1: 테스트 작성** — `tests/ui.checks.js`에 다음 검사를 만든다(각 검사는 실패하면 이름과 내용을 남긴다).
-  - `ui: default page is now`: 해시가 없을 때 `#now` 섹션만 보이고 `#timetable` 섹션은 `hidden`.
-  - `ui: hash opens timetable`: `location.hash = '#timetable'` 뒤 `hashchange`가 처리되면 `#timetable`만 보인다.
-  - `ui: font size saved and applied`: `applyFontSize('largest')` 뒤 `document.documentElement.dataset.fontSize === 'largest'`, 루트 계산 글자 크기 `28px`, `localStorage.getItem('namhae-bus.fontSize') === 'largest'`.
-  - `ui: no horizontal scroll at largest`: 위 상태, 출발 `남해공용터미널`, 도착 `상주`에서 두 페이지 모두 `document.documentElement.scrollWidth <= window.innerWidth`.
-  - `ui: tap targets`: 공통 영역과 탭의 버튼 높이가 모두 48px 이상.
+- [ ] **Step 1: 테스트 작성** — `tests/ui.checks.js`(각 검사는 실패하면 이름과 내용을 남긴다):
+  - `ui: default page is now`: 해시가 없을 때 `#now`만 보이고 `#timetable`·`#map`은 `hidden`. 세그먼트의 `지금 버스`가 `aria-selected="true"`.
+  - `ui: segment switches views`: `전체 시간표`를 누르면 `location.hash === '#timetable'`이고 `#timetable`만 보인다. `지도`를 누르면 `#map`만 보인다.
+  - `ui: summary toggles planner`: 처음엔 `#planner`가 `hidden`이고 [바꾸기]의 `aria-expanded="false"`. 누르면 펼쳐지고 `"true"`.
+  - `ui: font size saved and applied`: `applyFontSize('largest')` 뒤 다음이 모두 맞다.
+    - `document.documentElement.dataset.fontSize === 'largest'`
+    - 루트 계산 글자 크기 `22px`
+    - `localStorage.getItem('namhae-bus.fontSize') === 'largest'`
+    - `applyFontSize('normal')` 뒤 `16px`
+    - 저장값 `'larger'`로 `startup` 하면 `16px`
+  - `ui: no horizontal scroll at largest`: 글자 `largest`, `setStops('남해공용터미널', '상주')`, `#planner`를 펼친 상태에서 세 화면 모두 `document.documentElement.scrollWidth <= window.innerWidth`.
+  - `ui: tap targets`: 보이는 모든 `button`, `a`, `[role=tab]`의 높이가 44px 이상.
+  - `ui: spacing scale`: 보이는 모든 요소(`.leaflet-container`의 자손은 빼고)의 계산된 `row-gap`, `column-gap`, `padding-*`, `margin-*`가 `0px`, `8px`, `16px`, `24px` 가운데 하나다(`html` 루트 글자 크기 `normal`에서). `normal`이 아닌 `gap`은 `normal`로 본다.
 
-  `tests/test_build.py`에 `test_site_is_full_document`: `build_site` 결과가 `<!doctype html>`로 시작하고, `<html lang="ko">`, `<head>` 안의 `<title>` 정확히 1개, viewport meta가 있고, 본문에 `<title>`이 없다.
-- [ ] **Step 2: 실행** — Python 테스트 실패 확인. 컨트롤러가 `bash scripts/run_ui_tests.sh` 실패 확인.
-- [ ] **Step 3: 구현** — 공통 영역, 탭, 설정 대화상자, 글자 크기 저장(저장소 접근은 try/catch), `rem` 기반 크기, 테스트 훅, `build_site`, `build_ui_test`, `run_ui_tests.sh`.
+  `tests/test_build.py`에 `test_site_is_full_document`를 더한다. `build_site` 결과가 다음을 모두 만족하는지 확인한다.
+  - `<!doctype html>`로 시작한다.
+  - `<html lang="ko">`가 있다.
+  - `<head>` 안의 `<title>`이 정확히 1개다.
+  - viewport meta가 있다.
+  - 본문에 `<title>`이 없다.
+- [ ] **Step 2: 실행** — Python 테스트가 실패하는지 확인한다. 컨트롤러가 `bash scripts/run_ui_tests.sh`가 실패하는지 확인한다.
+- [ ] **Step 3: 구현** — 위 구성, 테스트 훅, `build_site`, `build_ui_test`, `run_ui_tests.sh`.
 - [ ] **Step 4: 실행** — Python `OK`, 엔진 `PASS`, UI `PASS`.
-- [ ] **Step 5: 커밋** — `feat(ui): two pages, settings with font size, full-page build`
+- [ ] **Step 5: 커밋** — `feat(ui): summary line, segmented views, settings, colour and spacing scale`
 
-### Task 8: [지금 버스] 페이지
+### Task 7A: 정류장 추천
+
+**Files:** Modify `src/engine.js`, `src/app.js`, `src/index.html`, `tests/engine.test.html`, `tests/ui.checks.js`
+
+**Interfaces:**
+- Produces (`window.NamhaeBus.engine`): `suggestStops(stops, query, limit) -> Array<{ stop, matched }>`(기본 `limit` 6).
+  - `matched`는 맞은 글자다(이름 또는 다른 이름).
+  - 입력 정리: 앞뒤 공백, 모든 공백, `·`를 빼고 영문은 소문자로 바꾼다. 정리한 입력이 비면 `[]`.
+  - 점수(작을수록 앞):
+    - 0 — 이름이 입력으로 시작한다.
+    - 1 — 이름에 입력이 들어 있다.
+    - 2 — `aliases` 중 하나가 입력으로 시작하거나 입력을 담고 있다.
+    - 3 — 입력이 모두 한글 자음(ㄱ~ㅎ)이고 이름의 초성 문자열이 입력을 담고 있다.
+    - 4 — 입력이 2글자 이상이고, 이름과 편집 거리(레벤슈타인)가 1이다.
+  - 같은 점수 안에서는 이름 길이 짧은 순, 그다음 `localeCompare(…, 'ko')` 순이다.
+  - 같은 정류장은 한 번만 낸다.
+  - 초성 표: `ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ`. 음절 `c`의 초성은 `(c - 0xAC00) / 588`의 정수 부분이다.
+- 화면: 출발·도착 칸 바로 밑에 `role="listbox"` 목록(`#from-suggest`, `#to-suggest`).
+  - 칸은 `role="combobox"`이고 `aria-expanded`, `aria-controls`, `aria-activedescendant`를 쓴다.
+  - 치는 동안(`input` 이벤트) 최대 6개를 보인다.
+  - 각 줄 `role="option"`의 내용:
+    - 첫 줄: 정류장 이름.
+    - 둘째 줄: 지나는 노선(`stop.lines`를 `·`로 이은 것). 같은 이름의 다른 곳을 구분하는 데 쓴다.
+  - 고르는 방법:
+    - 손가락으로 누르면 그 정류장을 고르고(`setStops`와 같은 처리) 목록을 닫는다.
+    - ↑↓로 옮기고 Enter로 고르며, Escape나 칸 밖을 누르면 닫는다.
+  - 맞는 것이 없으면 목록 자리에 "비슷한 정류장이 없어요" 한 줄을 보인다.
+  - `<datalist id="stop-options">`와 `list` 속성은 없앤다.
+
+- [ ] **Step 1: 테스트 작성**
+  - `tests/engine.test.html`(가짜 정류장 `S = [{id:'남해공용터미널', name:'남해공용터미널', aliases:['남해공용터미널','터미널'], lines:['서면선']}, {id:'상주', name:'상주', aliases:['상주'], lines:['상주·미조선']}, {id:'상주중학교', name:'상주중학교', aliases:['상주중학교'], lines:['상주·미조선']}, {id:'대곡(고현)', name:'대곡(고현)', aliases:['대곡(고현)'], lines:['고현선']}, {id:'대곡(창선)', name:'대곡(창선)', aliases:['대곡(창선)'], lines:['창선선']}]`):
+
+```js
+  test('suggestStops prefix then contains', function () {
+    eq(E.suggestStops(S, '상주').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+    eq(E.suggestStops(S, '중학').map(function (r) { return r.stop.id; }), ['상주중학교']);
+  });
+  test('suggestStops alias, spaces, empty', function () {
+    eq(E.suggestStops(S, '터미널')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, ' 남해 공용 ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, '  '), []);
+  });
+  test('suggestStops typo/chosung', function () {
+    eq(E.suggestStops(S, '남해공용터미날')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, 'ㄴㅎㄱㅇㅌㅁㄴ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, 'ㅅㅈ').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+  });
+  test('suggestStops same name places and limit', function () {
+    eq(E.suggestStops(S, '대곡').map(function (r) { return r.stop.id; }), ['대곡(고현)', '대곡(창선)']);
+    eq(E.suggestStops(S, '상', 1).length, 1);
+  });
+```
+
+  - `tests/ui.checks.js`:
+    - `ui: suggestions show similar stops`: 도착 칸에 `상주`를 넣고 `input` 이벤트를 보내면 `#to-suggest`가 보인다. 옵션은 1~6개이고, 첫 옵션 첫 줄은 `상주`로 시작한다.
+    - `ui: pick suggestion`: 첫 옵션을 누르면 칸 값이 그 이름이 되고 목록이 닫히며, `#now` 결과가 다시 그려진다(요약 줄 도착 이름이 바뀐다).
+    - `ui: keyboard suggestion`: `ArrowDown`, `Enter`로 첫 옵션을 고른다. `Escape`로 닫는다.
+    - `ui: no suggestion message`: `ㅋㅋㅋㅋ`를 넣으면 "비슷한 정류장이 없어요"가 보인다.
+    - `ui: no datalist`: 문서에 `datalist`가 없다.
+- [ ] **Step 2: 실행** — 컨트롤러가 엔진과 UI 테스트가 실패하는지 확인한다.
+- [ ] **Step 3: 구현**
+- [ ] **Step 4: 실행** — Python `OK`, 엔진 `PASS`, UI `PASS`.
+- [ ] **Step 5: 커밋** — `feat(ui): similar-stop suggestions under the stop fields`
+
+### Task 8: [지금 버스] — 열자마자 내 위치에서, 도착지 기억
 
 **Files:** Modify `src/app.js`, `src/index.html`, `tests/ui.checks.js`
 
 **Interfaces:**
 - Consumes: Task 6의 `waitMinutes`, `formatWait`, `formatDistance`, `nearestStop`, `kakaoDirectionsUrl`. Task 7의 훅.
-- Produces: `window.NamhaeBus.app.useLocation(point)` — 위치 결과(`{lat, lng}`)를 받은 것처럼 처리한다. [📍] 버튼의 성공 처리도 이 함수를 부른다(테스트가 같은 경로를 쓴다).
+- Produces:
+  - `window.NamhaeBus.app.useLocation(point)`: 위치 결과(`{lat, lng}`)를 받은 것처럼 처리한다.
+  - `window.NamhaeBus.app.locationFailed()`: 위치를 쓸 수 없을 때의 처리.
+  - `startup`과 [📍] 버튼도 이 두 함수를 부른다. 테스트가 같은 경로를 쓰게 하기 위해서다.
 
-동작(설계 5절): 결과 줄마다 남은 시간을 가장 크게 쓰고 그 옆에 `출발 → 도착`, 버스 번호, 갈아타기 정보를 둔다. "지금" 상태면 30초마다 시각을 확인해 분이 바뀌면 다시 그리고, 떠난 버스는 빠진다. 남은 버스가 없으면 지금처럼 "오늘 남은 버스가 없어요"와 내일 첫차를 보여 준다. 지도는 이 페이지에 있고 출발 정류장을 크게, 도착을 다른 색으로 표시한다. 위치 권한은 [📍]를 눌렀을 때만 묻는다(페이지를 열 때 묻지 않는다). [📍]를 누르면 `nearestStop`으로 출발을 고르고 내 위치 점과 "내 위치에서 약 150m"를 보여 주며, 1 km가 넘으면 "가까운 정류장이 멀어요. 정류장을 직접 골라 주세요"를 붙인다. 위치를 쓸 수 없거나 거부되면 지금처럼 이름으로 고르라고 안내한다. 출발 정류장 아래에 [카카오맵으로 길 찾기] 링크를 둔다. 오늘 막차와 돌아오는 막차는 이 페이지 아래에 둔다. 배경 지도가 없을 때 쓰는 지명 목록에 설천·남면·서면·고현·은점 쪽 지명을 더한다.
+동작(보강 설계 1~3·6절).
+- **열 때(`startup`)**:
+  1. 저장된 `lastTo`를 도착으로 넣는다.
+  2. 위치를 한 번 요청한다(Global Constraints의 옵션).
+  3. 성공하면 `useLocation`을 부른다.
+     - `nearestStop`이 1 km 이하면 그 정류장을 출발로 넣는다.
+     - 1 km를 넘으면 출발은 바꾸지 않는다. 요약 줄 아래에 "가까운 정류장이 멀어요(약 12km). 정류장을 직접 골라 주세요"를 보이고 `#planner`를 펼친다.
+  4. 실패하거나 위치 기능이 없으면 `locationFailed`를 부른다.
+     - 저장된 `lastFrom`을 출발로 넣는다.
+     - `lastFrom`이 없으면 출발 칸을 비우고 `#planner`를 펼친다.
+  5. 출발이나 도착이 비면 `#now`에 "출발 정류장을 골라 주세요" 또는 "가고 싶은 정류장을 골라 주세요"를 보인다.
+- **기억**:
+  - 출발을 직접 고르면 `lastFrom`을 저장한다. 위치로 고른 출발은 저장하지 않는다.
+  - 도착을 고르면 `lastTo`를 저장하고 `recentTo` 맨 앞에 넣는다. 이미 있으면 앞으로 옮기고, 최대 3개를 둔다.
+  - `#planner`의 도착 칸 밑에 `recentTo` 정류장을 버튼(정류장 이름)으로 보인다. 누르면 그 정류장이 도착이 된다.
+- **버스 칸** `#journey-list > li`. 세 줄을 왼쪽에 맞춰 쌓고, 줄 사이는 8px, 칸 사이는 24px다.
+  1. `.wait` — `formatWait` 문구, `1.25rem`, 한 줄(`white-space: nowrap`).
+  2. `.journey-times` — `10:50 → 11:19`(추정이면 `약 `).
+  3. `.journey-route` — 노선 배지(`.badge`, 바탕은 패턴 `color`, 글씨는 대비 4.5:1 이상이 되는 흰색 또는 `#1A2433`)와 "바로 가는 버스 · 29분".
+     - 갈아타기는 이 줄을 두 줄로 나눈다.
+     - 첫 줄: `[701] 지족까지 · 10:58 도착`.
+     - 둘째 줄: `[805] 지족에서 11:05 출발(7분 기다림) · 모두 52분`.
+  - 사실 안내(`notesFor`)는 그 칸 맨 아래에 한 줄씩 둔다.
+- **시각 갱신**: "지금" 상태면 30초마다 시각을 확인해 분이 바뀌면 다시 그린다. 떠난 버스는 빠진다.
+- **막차 뒤**: 남은 버스가 없으면 지금처럼 "오늘 남은 버스가 없어요"와 내일 첫차(`#tomorrow-first`)를 보인다.
+- **기타**:
+  - [카카오맵으로 길 찾기]는 `#planner`의 출발 칸 아래에 둔다.
+  - 오늘 막차·돌아오는 막차는 Task 9의 화면으로 옮긴다.
 
 - [ ] **Step 1: 테스트 작성** — `tests/ui.checks.js`:
-  - `ui: wait text first`: 시계 `16:33`, `남해공용터미널`→`상주`에서 첫 결과 줄의 첫 글자 영역이 `/^(약 )?\d+분 남음$|^(약 )?\d+시간( \d+분)? 남음$|^곧 출발$/`에 맞는다.
-  - `ui: departed bus removed`: 시계를 첫 결과의 출발 시각 다음 분으로 바꾸고 `refresh()` 하면 그 줄이 사라진다.
+  - `ui: wait text first`: 시계 `16:33`, `setStops('남해공용터미널','상주')`에서 첫 결과 칸의 첫 줄이 `/^(약 )?\d+분 남음$|^(약 )?\d+시간( \d+분)? 남음$|^곧 출발$/`에 맞는다.
+  - `ui: wait text one line`: 글자 `normal`에서 결과 칸마다 `.wait`의 높이가 계산된 `line-height` 이하다.
+  - `ui: left edge`: `setStops('남해공용터미널','상주')` 뒤 `#summary`, 세그먼트, 첫 결과 칸의 `.wait`·`.journey-times`·`.journey-route`의 `getBoundingClientRect().left`가 모두 같고(오차 1px), 각자의 계산된 `text-align`이 `left` 또는 `start`다.
+  - `ui: departed bus removed`: 시계를 첫 결과의 출발 시각 다음 분으로 바꾸고 `refresh()` 하면 그 칸이 사라진다.
   - `ui: after last bus`: 시계 `22:30`에서 "오늘 남은 버스가 없어요"와 `#tomorrow-first`가 보인다.
-  - `ui: far location warns`: `useLocation({ lat: 37.5665, lng: 126.978 })`(서울) 뒤 경고 문구가 보이고, 가까운 위치(`상주` 정류장 좌표)에서는 보이지 않는다.
+  - `ui: location on open`: `startup({ geolocation: { getCurrentPosition: function (ok) { ok({ coords: { latitude: <상주 lat>, longitude: <상주 lng> } }); } } })` 뒤 다음이 맞다.
+    - 출발이 `상주`다.
+    - 요약 줄이 `📍 상주(약 10m) →`로 시작한다.
+    - `localStorage`의 `namhae-bus.lastFrom`은 바뀌지 않는다.
+  - `ui: far location warns`: `useLocation({ lat: 37.5665, lng: 126.978 })`(서울) 뒤 경고 문구가 보이고 `#planner`가 펼쳐진다. 가까운 위치(`상주` 좌표)에서는 경고가 보이지 않는다.
+  - `ui: location denied falls back`: 다음 두 경우를 확인한다.
+    - `lastFrom='이동'`을 저장하고 `startup({ geolocation: { getCurrentPosition: function (ok, fail) { fail({ code: 1 }); } } })` 하면 출발이 `이동`이다.
+    - 저장값을 지우고 같은 호출을 하면 출발 칸이 비고 `#planner`가 펼쳐지며 "출발 정류장을 골라 주세요"가 보인다.
+  - `ui: destination remembered`: 도착을 `상주`, `가천다랭이`, `미조`, `이동` 순으로 고른 뒤 다음이 맞다.
+    - `recentTo`가 `["이동","미조","가천다랭이"]`다.
+    - 최근 도착지 버튼 글자가 그 순서다.
+    - `startup`(위치 실패)을 다시 부르면 도착이 `이동`이다.
   - `ui: kakao link`: 출발 `상주`일 때 링크 `href`가 `kakaoDirectionsUrl(상주 정류장)`과 같고 `target="_blank"`.
-- [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트 실패 확인.
+- [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트가 실패하는지 확인한다.
 - [ ] **Step 3: 구현**
 - [ ] **Step 4: 실행** — Python `OK`, 엔진 `PASS`, UI `PASS`.
-- [ ] **Step 5: 커밋** — `feat(ui): now page with wait times, location distance, Kakao link`
+- [ ] **Step 5: 커밋** — `feat(ui): now view with location on open, remembered destinations, wait cards`
 
-### Task 9: [전체 시간표] 페이지
+### Task 9: [전체 시간표] 화면
 
 **Files:** Modify `src/app.js`, `src/index.html`, `tests/ui.checks.js`
 
 **Interfaces:**
-- Consumes: Task 6의 `dayJourneys`, 앱의 `renderJourney`(번호·갈아타기 문구 재사용).
+- Consumes: Task 6의 `dayJourneys`, Task 8의 버스 칸 둘째·셋째 줄 그리기(같은 함수를 쓴다).
 
-동작(설계 5절): `dayJourneys`의 모든 경로를 출발 시각 순으로 한 줄씩 보여 준다(출발 → 도착, 번호, 걸리는 시간, 갈아타기면 "지족에서 갈아타기"처럼). 기준 시각(출발 시각 입력값)보다 이른 출발은 `past` 클래스로 흐리게, 이후 첫 줄에는 "▶다음" 표시를 붙이고 페이지를 열 때 그 줄이 보이도록 스크롤한다. 모두 지났으면 "다음" 표시 없이 맨 위에 "오늘 남은 버스가 없어요"를 쓴다. 추정 시각에는 "약"을 붙인다.
+동작:
+- `dayJourneys`의 모든 경로를 출발 시각 순으로 보인다. 칸마다 Task 8 버스 칸의 둘째·셋째 줄(시각, 노선과 갈아타기)을 쓰고 남은 시간 줄은 없다.
+- 기준 시각(출발 시각 입력값)보다 이른 출발은 `past` 클래스를 붙인다. 글씨는 `--muted`이고 대비 4.5:1 이상이다.
+- 이후 첫 칸에는 맨 앞에 "▶ 다음"을 붙이고, 화면을 열 때 그 칸이 보이도록 스크롤한다.
+- 모두 지났으면 "다음" 표시 없이 맨 위에 "오늘 남은 버스가 없어요"를 쓴다.
+- 추정 시각에는 "약"을 붙인다.
+- 목록 아래에 오늘 막차·돌아오는 막차(`#last-buses`)를 둔다.
 
 - [ ] **Step 1: 테스트 작성** — `tests/ui.checks.js`:
-  - `ui: timetable lists whole day`: 시계 `12:00`, `남해공용터미널`→`가천다랭이`에서 줄 수가 `dayJourneys` 결과 수와 같고, `06:20 → 06:56` 줄(408번)이 있다.
-  - `ui: past rows dimmed and next marked`: 같은 조건에서 `past` 줄은 모두 `12:00` 이전 출발이고, "▶다음" 표시는 정확히 한 줄, 그 줄은 `past`가 아닌 첫 줄이다.
-  - `ui: transfer rows labelled`: 같은 노선에 없는 두 정류장(예: `가천다랭이`→`상주`)에서 줄마다 갈아타기 정류장 이름이 들어간다.
-- [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트 실패 확인.
+  - `ui: timetable lists whole day`: 시계 `12:00`, `setStops('남해공용터미널','가천다랭이')`, `showPage('timetable')`에서 칸 수가 `dayJourneys` 결과 수와 같고, `06:20 → 06:56` 칸(408번)이 있다.
+  - `ui: past rows dimmed and next marked`: 같은 조건에서 `past` 칸은 모두 `12:00` 이전 출발이다. "▶ 다음" 표시는 정확히 한 칸이고, 그 칸은 `past`가 아닌 첫 칸이다. `past` 칸 글씨와 배경의 대비는 4.5 이상이다.
+  - `ui: transfer rows labelled`: 같은 노선에 없는 두 정류장(예: `가천다랭이`→`상주`)에서 칸마다 갈아타기 정류장 이름이 들어간다.
+  - `ui: last buses on timetable`: `#last-buses`가 `#timetable` 안에 있고 `#now` 안에는 없다.
+- [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트가 실패하는지 확인한다.
 - [ ] **Step 3: 구현**
 - [ ] **Step 4: 실행** — Python `OK`, 엔진 `PASS`, UI `PASS`.
-- [ ] **Step 5: 커밋** — `feat(ui): all-day timetable page`
+- [ ] **Step 5: 커밋** — `feat(ui): all-day timetable view`
+
+### Task 9A: [지도] 화면과 전체 화면
+
+**Files:** Modify `src/app.js`, `src/index.html`, `tests/ui.checks.js`
+
+**Interfaces:**
+- Consumes: Task 5A의 `approx`, Task 8의 첫 결과 경로.
+- Produces: `window.NamhaeBus.app.setMapFull(on: boolean)`.
+
+동작(보강 설계 5절):
+- `#map` 화면에 들어올 때마다 지도 크기를 다시 잰다(`resizeMap`).
+- 지도에 보이는 것:
+  - 출발 정류장(크게)
+  - 도착 정류장(다른 색)
+  - 내 위치 점(`useLocation`을 받은 경우)
+  - `#now` 첫 결과의 경로. 탈 구간의 정류장을 잇는 선을 `--accent`로 굵게 그린다.
+- `approx`인 정류장의 팝업 첫 줄은 "상가 (대략 위치)"처럼 이름 뒤에 ` (대략 위치)`를 붙인다.
+- 지도 오른쪽 위 ⛶ 버튼(`aria-label="지도 전체 화면"`):
+  - 누르면 `setMapFull(true)`가 된다. 지도 상자가 `position: fixed; inset: 0`으로 화면 전체를 덮고, 요약 줄과 세그먼트를 가린다.
+  - 같은 자리에 ✕ 버튼(`aria-label="전체 화면 닫기"`)이 생긴다.
+  - 열 때 `history.pushState({ mapFull: true }, '')`를 한다. 그래서 뒤로 가기(`popstate`)로 닫히고 `#map` 화면에 남는다.
+  - ✕로 닫으면 `history.back()`을 부른다.
+  - 아이폰 사파리를 위해 Fullscreen API는 쓰지 않는다.
+- Leaflet을 불러오지 못하면 지금처럼 지명 목록을 보인다. 이때도 ⛶가 동작한다.
+- 배경 지도가 없을 때 쓰는 지명 목록에 설천·남면·서면·고현·은점 쪽 지명을 더한다.
+
+- [ ] **Step 1: 테스트 작성** — `tests/ui.checks.js`:
+  - `ui: map view only on map tab`: `showPage('now')`에서 `#bus-map`이 보이지 않고, `showPage('map')`에서 보인다.
+  - `ui: map full screen opens and closes`: ⛶를 누르면 `#bus-map`의 `getBoundingClientRect()`가 `(0, 0, innerWidth, innerHeight)`(오차 1px)이고 ✕가 보인다. ✕를 누르고 `popstate`를 기다리면 원래 크기로 돌아오고 해시는 `#map`이다.
+  - `ui: map full screen closes on back`: ⛶ 뒤 `history.back()`, `popstate`를 기다리면 닫혀 있다.
+  - `ui: approx stop labelled`: `상가` 팝업 내용(또는 팝업을 만드는 함수의 결과)이 `상가 (대략 위치)`로 시작한다.
+- [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트가 실패하는지 확인한다.
+- [ ] **Step 3: 구현**
+- [ ] **Step 4: 실행** — Python `OK`, 엔진 `PASS`, UI `PASS`.
+- [ ] **Step 5: 커밋** — `feat(ui): map view with route highlight and full-screen button`
+
+### Task 9B: 홈 화면 앱
+
+**Files:**
+- Modify: `scripts/build.py`, `src/index.html`, `src/app.js`, `tests/test_build.py`, `tests/ui.checks.js`
+- Create: `scripts/make_icons.py`, `assets/icon-192.png`, `assets/icon-512.png`, `assets/apple-touch-icon.png`, `src/sw.js`
+
+**Interfaces:**
+- Consumes: Task 7의 `build_site`.
+- Produces:
+  - `make_icons(out_dir) -> list[Path]` (`scripts/make_icons.py`, 표준 라이브러리 `zlib`·`struct`만 사용): 192·512·180px PNG 3개를 만든다.
+    - 바탕은 `#1769E0`이다.
+    - 가운데에 흰색 버스 모양을 그린다: 둥근 사각형 몸체, 창 두 개, 바퀴 두 개.
+    - 만든 파일은 커밋한다.
+  - `build_site`는 `site/`에 다음 파일도 쓴다.
+    - `manifest.webmanifest`
+    - `sw.js`
+    - `icon-192.png`, `icon-512.png`, `apple-touch-icon.png`
+  - `build_site`는 `<head>`에 다음을 넣는다.
+    - `<link rel="manifest" href="manifest.webmanifest">`
+    - `<meta name="theme-color" content="#1769E0">`
+    - `<link rel="apple-touch-icon" href="apple-touch-icon.png">`
+    - `<meta name="apple-mobile-web-app-capable" content="yes">`
+    - `<meta name="apple-mobile-web-app-title" content="남해 버스">`
+  - 매니페스트:
+    - `name`·`short_name` `"남해 버스"`, `lang` `"ko"`, `start_url` `"./#now"`, `scope` `"./"`
+    - `display` `"standalone"`, `background_color` `"#F5F8FC"`, `theme_color` `"#1769E0"`
+    - 아이콘 192·512(`purpose` `"any"`)
+  - `src/sw.js`:
+    - 캐시 이름은 `namhae-bus-<빌드한 index.html의 sha256 앞 12자>`다. `build_site`가 `sw.js`의 `__CACHE_VERSION__`을 바꿔 넣는다.
+    - 설치 때 `./`, `./index.html`, 매니페스트, 아이콘을 저장한다.
+    - 같은 출처의 페이지 요청은 네트워크를 먼저 쓰고, 실패하면 저장본을 쓴다.
+    - cdnjs의 Leaflet 파일은 처음 받을 때 저장하고, 그다음부터는 저장본을 먼저 쓴다.
+    - 지도 타일은 저장하지 않는다.
+    - 활성화 때 이전 이름의 캐시를 지운다.
+  - `app.js`: `'serviceWorker' in navigator`이고 (`location.protocol === 'https:'` 또는 `location.hostname === 'localhost'`)일 때만 `navigator.serviceWorker.register('sw.js')`를 부른다. 그래서 파일로 연 테스트와 조각에서는 등록하지 않는다.
+  - `window.NamhaeBus.app.homeHintNeeded({ userAgent, standalone, dismissed }) -> boolean`: 아래가 모두 맞을 때만 true다.
+    - `userAgent`가 `/iPhone|iPad|iPod/`에 맞는다.
+    - `standalone`이 false다(`navigator.standalone === true`나 `matchMedia('(display-mode: standalone)').matches`면 true).
+    - `dismissed`가 false다.
+  - 홈 화면 안내 `#home-hint`:
+    - true면 요약 줄 위에 보인다. 문구는 "홈 화면에 추가하면 앱처럼 열 수 있어요. 아래 공유 버튼을 누르고 '홈 화면에 추가'를 고르세요."다.
+    - [닫기]를 누르면 `namhae-bus.homeHintDismissed`를 `"1"`로 저장하고 숨긴다.
+
+- [ ] **Step 1: 테스트 작성**
+  - `tests/test_build.py`:
+    - `test_site_has_app_files`:
+      - `build_site` 뒤 `site/manifest.webmanifest`가 JSON이고, 위 필드 값이 정확히 같다.
+      - `site/sw.js`에 `__CACHE_VERSION__`이 남아 있지 않고, `namhae-bus-` 뒤에 16진수 12자가 있다.
+      - 세 아이콘이 PNG 서명으로 시작하고 IHDR 크기가 192·512·180이다.
+      - `site/index.html`의 `<head>`에 위 다섯 태그가 있다.
+    - `test_make_icons_sizes`: 임시 폴더에 `make_icons` 결과 3개가 있고 크기가 맞는다.
+  - `tests/ui.checks.js`:
+    - `ui: home hint rules`: `homeHintNeeded`가 아이폰·비독립·미닫음에서 true다. 안드로이드 UA, `standalone: true`, `dismissed: true`에서는 각각 false다.
+    - `ui: home hint dismiss`: 안내를 보이게 한 뒤 [닫기]를 누르면 숨겨지고 저장값이 `"1"`이다.
+- [ ] **Step 2: 실행** — Python 테스트가 실패하는지 확인한다. 컨트롤러가 UI 테스트가 실패하는지 확인한다.
+- [ ] **Step 3: 구현**
+- [ ] **Step 4: 실행** — Python `OK`, 엔진 `PASS`, UI `PASS`. 컨트롤러가 `python -I -m http.server --directory site 8765`로 `site/`를 띄우고 `http://localhost:8765/`를 브라우저에서 열어 다음을 확인한다.
+  - 두 번째 로드에서 `navigator.serviceWorker.controller`가 있다.
+  - 서버를 끈 뒤 다시 열어도 화면이 나온다.
+- [ ] **Step 5: 커밋** — `feat: home-screen app (manifest, icons, offline cache, iPhone hint)`
 
 ### Task 10: Pages 자동 배포
 
@@ -382,7 +695,7 @@ def printed_span(trip):
 - Modify: `tests/test_build.py`
 
 **Interfaces:**
-- Consumes: Task 7의 `build_site`.
+- Consumes: Task 7의 `build_site`(Task 9B의 앱 파일 포함).
 
 - [ ] **Step 1: 테스트 작성** — `tests/test_build.py`에 `test_pages_workflow`: `.github/workflows/pages.yml`을 문자열로 읽어 `pull_request`와 `push`(branches `main`) 트리거, `python -I -m unittest discover -s tests -p "test_*.py"`, `scripts/build.py`, `actions/upload-pages-artifact`(path `site`), `actions/deploy-pages`, 권한 `pages: write`와 `id-token: write`가 있는지 확인한다(표준 라이브러리만 쓰므로 YAML 파서 없이 문자열 검사).
 - [ ] **Step 2: 실행** — 실패 확인.
@@ -411,4 +724,4 @@ def printed_span(trip):
 
 ## 마무리 (계획 밖, 컨트롤러)
 
-모든 작업 뒤 전체 테스트를 다시 돌리고 `dist/namhae-bus.html`을 다시 빌드해 커밋한다. PR을 열고, 사용자가 확인하면 병합한다. 병합 뒤 Pages 배포가 끝나면 사용자가 폰에서 내 위치, 배경 지도, 글자 크기를 확인한다.
+모든 작업 뒤 전체 테스트를 다시 돌리고 `dist/namhae-bus.html`을 다시 빌드해 커밋한다. PR을 열고, 사용자가 확인하면 병합한다. 병합 뒤 Pages 배포가 끝나면 사용자가 폰에서 열자마자 내 위치, 지도 전체 화면, 정류장 추천, 글자 크기, 홈 화면 추가를 확인한다.
