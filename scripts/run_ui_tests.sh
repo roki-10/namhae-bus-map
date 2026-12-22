@@ -26,7 +26,7 @@ fi
 URL="file:///$(printf '%s' "${WIN_ROOT#/}" | sed 's/ /%20/g')/build/ui-test.html"
 
 DOM="$("$CHROME" --headless=new --disable-gpu --no-first-run \
-  --window-size=360,800 --virtual-time-budget=20000 \
+  --window-size=360,800 --virtual-time-budget=60000 \
   --user-data-dir="$WIN_PROFILE" --dump-dom "$URL" 2>/dev/null)" || {
   echo "FAIL Chrome: could not load test page"
   exit 1

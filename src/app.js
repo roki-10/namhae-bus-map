@@ -12,6 +12,7 @@
   var timeInput = document.getElementById('departure-time');
   var planner = document.getElementById('planner');
   var togglePlanner = document.getElementById('toggle-planner');
+  var plannerOpenedByRider = false;
   var directions = document.getElementById('directions');
   var settings = document.getElementById('settings');
   var sizeButtons = document.querySelectorAll('#font-sizes button');
@@ -34,7 +35,7 @@
   var locateButton = document.getElementById('locate-me');
   var geolocation;
   var locationRequest = 0;
-  var locateHiddenAfterFailure = false;
+  var locatingOnOpen = false;
   var locationDistance = '';
   var pendingMapStop = null;
   var markers = new Map();
@@ -166,10 +167,27 @@
     renderRecent();
   }
 
-  function setPlannerOpen(open) {
+  function updatePlanner(action) {
+    var open;
+    if (action === 'toggle') {
+      open = planner.hidden;
+      plannerOpenedByRider = open;
+    } else if (action === 'startup') {
+      plannerOpenedByRider = false;
+      open = false;
+    } else {
+      if (plannerOpenedByRider || locatingOnOpen) return;
+      var from = resolveInput(fromInput);
+      var to = resolveInput(toInput);
+      open = !from || !to || from.id === to.id || action === 'far';
+      // An outstanding notice prevents auto-collapse. Only a far result forces expansion.
+      if (!open && !document.getElementById('location-warning').hidden) return;
+    }
+    var moveFocus = !open && planner.contains(document.activeElement);
     if (!open) closeSuggestions();
     planner.hidden = !open;
     togglePlanner.setAttribute('aria-expanded', String(open));
+    if (moveFocus) togglePlanner.focus({ preventScroll: true });
   }
 
   function showPage(name) {
@@ -217,11 +235,16 @@
 
   function startup(options) {
     displayFontSize(readStored(fontKey));
+    locatingOnOpen = true;
+    fromInput.value = '';
+    locationDistance = '';
+    pendingMapStop = null;
+    notice('location-warning', '');
     var destination = index.stopsById[readStored(toKey)];
     toInput.value = destination ? stopLabel(destination) : '';
     recentIds = readRecent();
     renderRecent();
-    setPlannerOpen(false);
+    updatePlanner('startup');
     showHashPage();
     refresh();
     updateRefreshTimer();
@@ -230,25 +253,27 @@
     } catch (error) {
       geolocation = null;
     }
-    locateButton.hidden = locateHiddenAfterFailure || inViewer || !geolocation || !locatedStops.length;
     requestLocation();
   }
 
   function finishLocationRequest() {
     // A newer request or a direct choice supersedes any outstanding callback.
     locationRequest++;
+    locatingOnOpen = false;
     locateButton.disabled = false;
   }
 
   function requestLocation() {
-    if (!geolocation || !locatedStops.length) {
+    // Only an absent API or permission denial hides this control for the page lifetime.
+    if (!geolocation || typeof geolocation.getCurrentPosition !== 'function') {
+      locateButton.hidden = true;
       locationFailed();
       return;
     }
     var request = ++locationRequest;
     locateButton.disabled = true;
-    function failed() {
-      if (request === locationRequest) locationFailed();
+    function failed(error) {
+      if (request === locationRequest) locationFailed(error);
     }
     try {
       geolocation.getCurrentPosition(function (position) {
@@ -256,8 +281,15 @@
         useLocation({ lat: position.coords.latitude, lng: position.coords.longitude });
       }, failed, { timeout: 8000, maximumAge: 300000 });
     } catch (error) {
-      failed();
+      failed(error);
     }
+  }
+
+  function restoreDeparture() {
+    var origin = index.stopsById[readStored(fromKey)];
+    fromInput.value = origin ? stopLabel(origin) : '';
+    locationDistance = '';
+    pendingMapStop = null;
   }
 
   function useLocation(point) {
@@ -268,26 +300,30 @@
     }
     finishLocationRequest();
     var distance = engine.formatDistance(match.km);
-    if (match.km > 1) {
+    var far = match.km > 1;
+    if (far) {
+      if (locationDistance || !resolveInput(fromInput)) restoreDeparture();
       notice('location-warning', '가까운 정류장이 멀어요(' + distance + '). 정류장을 직접 골라 주세요');
-      setPlannerOpen(true);
-      return;
+    } else {
+      notice('location-warning', '');
+      fromInput.value = stopLabel(match.stop);
+      locationDistance = distance;
+      pendingMapStop = match.stop;
     }
-    notice('location-warning', '');
-    fromInput.value = stopLabel(match.stop);
-    locationDistance = distance;
-    pendingMapStop = match.stop;
+    updatePlanner(far ? 'far' : 'location');
     updateResults();
     showLocatedStop();
   }
 
-  function locationFailed() {
-    locateHiddenAfterFailure = true;
-    locateButton.hidden = true;
-    var origin = index.stopsById[readStored(fromKey)];
-    fromInput.value = origin ? stopLabel(origin) : '';
-    if (!origin) setPlannerOpen(true);
-    stopsChanged(fromInput);
+  function locationFailed(error) {
+    finishLocationRequest();
+    if (error && error.code === 1) locateButton.hidden = true;
+    var current = resolveInput(fromInput);
+    if (!current) restoreDeparture();
+    notice('location-warning', current || !fromInput.value ?
+      '위치를 확인하지 못했어요. 정류장을 직접 골라 주세요' : '');
+    updatePlanner('location');
+    updateResults();
   }
 
   function journeySignature(journey) {
@@ -454,13 +490,15 @@
     tomorrow.replaceChildren();
     tomorrow.hidden = true;
     count.textContent = '';
+    status.textContent = '';
     status.hidden = false;
     updateMarkers(from, to);
     var missingLocations = [from, to].filter(function (stop) { return stop && !stop.located; });
     notice('selection-notice', missingLocations.length ?
       missingLocations.map(function (stop) { return stop.name; }).join('·') + ': 위치 미확인 정류장이에요. 시간표로 경로를 찾아요.' : '');
     if (!from || !to) {
-      status.textContent = !from ? '출발 정류장을 골라 주세요' : '가고 싶은 정류장을 골라 주세요';
+      if (!from && locatingOnOpen) status.textContent = '내 위치를 확인하고 있어요';
+      else status.textContent = !from ? '출발 정류장을 골라 주세요' : '가고 싶은 정류장을 골라 주세요';
       summary.textContent = status.textContent;
       return;
     }
@@ -507,7 +545,7 @@
     tomorrow.appendChild(renderJourney(first));
   }
 
-  function stopsChanged(input, remember) {
+  function stopsChanged(input, action) {
     // No single input means both were changed by a swap or setStops.
     if (!input || input === fromInput) {
       finishLocationRequest();
@@ -515,9 +553,11 @@
       pendingMapStop = null;
       notice('location-warning', '');
       var from = resolveInput(fromInput);
-      if (remember && from) save(fromKey, from.id);
+      if (action && from) save(fromKey, from.id);
     }
-    if (remember && (!input || input === toInput)) {
+    // Settle focus before rebuilding the recent buttons, one of which may be focused.
+    if (action === 'pick') updatePlanner('pick');
+    if (action && (!input || input === toInput)) {
       var to = resolveInput(toInput);
       if (to) rememberDestination(to);
     }
@@ -529,14 +569,14 @@
     closeSuggestions();
     fromInput.value = stopLabel(index.stopsById[fromId]);
     toInput.value = stopLabel(index.stopsById[toId]);
-    stopsChanged(null, true);
+    stopsChanged(null, 'pick');
   }
 
   function selectStop(input, stop) {
     closeSuggestions();
     input.value = stopLabel(stop);
-    stopsChanged(input, true);
-    if (!window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
+    stopsChanged(input, 'pick');
+    if (!planner.hidden && !window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
   }
 
   function closeSuggestions() {
@@ -835,7 +875,7 @@
   });
   document.getElementById('contact').textContent = data.timetables.meta.contact;
   togglePlanner.addEventListener('click', function () {
-    setPlannerOpen(planner.hidden);
+    updatePlanner('toggle');
   });
   document.getElementById('open-settings').addEventListener('click', function () { settings.showModal(); });
   document.getElementById('close-settings').addEventListener('click', function () { settings.close(); });
@@ -862,6 +902,10 @@
   });
   window.addEventListener('hashchange', showHashPage);
   planner.addEventListener('submit', function (event) { event.preventDefault(); });
+  // A press on a choice must not commit the typed prefix before its click runs.
+  [document.getElementById('from-suggest'), document.getElementById('to-suggest'), recentTo].forEach(function (list) {
+    list.addEventListener('mousedown', function (event) { event.preventDefault(); });
+  });
   [fromInput, toInput].forEach(function (input) {
     function updateStopInput() {
       stopsChanged(input);
@@ -869,11 +913,12 @@
     }
     input.addEventListener('input', updateStopInput);
     input.addEventListener('compositionend', updateStopInput);
-    input.addEventListener('change', function () { stopsChanged(input, true); });
+    input.addEventListener('change', function () { stopsChanged(input, 'change'); });
     input.addEventListener('keydown', suggestionKeydown);
   });
   document.addEventListener('pointerdown', function (event) {
-    if (suggestions && event.target !== suggestions.input && !suggestions.list.contains(event.target)) {
+    if (suggestions && event.target !== suggestions.input &&
+        !suggestions.list.contains(event.target) && !recentTo.contains(event.target)) {
       closeSuggestions();
     }
   });
@@ -889,7 +934,7 @@
     var previous = fromInput.value;
     fromInput.value = toInput.value;
     toInput.value = previous;
-    stopsChanged(null, true);
+    stopsChanged(null, 'pick');
   });
   document.getElementById('time-now').addEventListener('click', function () {
     timeEdited = false;
