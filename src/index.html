@@ -1,284 +1,420 @@
-<title>남해 버스 지도</title>
+<title>남해 버스</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
-  :root {
-    --bg: #f3f7f8;
-    --surface: #ffffff;
-    --fg: #19393f;
-    --muted: #536b72;
-    --line: #c5d4d8;
-    --accent: #006b78;
-    --location: #2458b3;
-    --font-ui: 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
-    --font-time: 'Noto Sans KR', system-ui, sans-serif;
-    --target: max(48px, 2.65rem);
-    font-size: 17px;
+  /* Kakao tiles stay light. The fallback and the sibling button inherit the page theme. */
+  :root, #bus-map:not(.map-fallback) {
+    --surface: #FFFFFF; --fg: #1A2433; --accent: #1769E0; --muted: #4A5668;
     color-scheme: light;
   }
-  :root[data-font-size="large"] { font-size: 20px; }
-  :root[data-font-size="larger"] { font-size: 24px; }
-  :root[data-font-size="largest"] { font-size: 28px; }
+  :root {
+    --bg: #F5F8FC;
+    --line: #C9D3E0; --accent-soft: #EAF2FD; --on-accent: #FFFFFF;
+    --badge-light: #FFFFFF; --badge-dark: #1A2433; --badge-black: #000000;
+    --gap-in: 8px; --pad: 16px; --gap-out: 24px;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --page-gutter: max(var(--pad), var(--safe-left)) max(var(--pad), var(--safe-right));
+    --card-gutter: max(var(--gap-in), var(--safe-left)) max(var(--gap-in), var(--safe-right));
+    /* The preview also pads the root, so both documents apply each inset once. */
+    padding-block: var(--safe-top) var(--safe-bottom);
+    --round: 12px; --round-card: 16px;
+    --font-small: 14px; --font-normal: 16px; --font-large: 19px; --font-largest: 22px;
+    --font-title: 1.125rem;
+    --font-ui: 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: var(--font-normal);
+  }
+  :root[data-font-size="small"] { font-size: var(--font-small); }
+  :root[data-font-size="large"] { font-size: var(--font-large); }
+  :root[data-font-size="largest"] { font-size: var(--font-largest); }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #16292f; --surface: #20373e; --fg: #edf5f5;
-      --muted: #b1c7cc; --line: #476169; --accent: #88d6dc;
-      --location: #a2c3ff;
+      --bg: #0F1722; --surface: #182231; --fg: #E8EEF6; --muted: #A9B6C8;
+      --line: #2E3B4E; --accent: #7DB3FF; --accent-soft: #1B2A40; --on-accent: #0F1722;
       color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
-    --bg: #16292f; --surface: #20373e; --fg: #edf5f5;
-    --muted: #b1c7cc; --line: #476169; --accent: #88d6dc;
-    --location: #a2c3ff;
+    --bg: #0F1722; --surface: #182231; --fg: #E8EEF6; --muted: #A9B6C8;
+    --line: #2E3B4E; --accent: #7DB3FF; --accent-soft: #1B2A40; --on-accent: #0F1722;
     color-scheme: dark;
   }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 1rem/1.55 var(--font-ui); }
+  /* Inside the SDK container only our overlays and place list use the page reset. */
+  :where(:not(#bus-map *), .map-fallback *, .map-point, .map-label) {
+    box-sizing: border-box; margin: 0; padding: 0;
+  }
   [hidden] { display: none !important; }
-  .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
-  ::selection { background: var(--accent); color: var(--surface); }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-  a { color: var(--accent); text-underline-offset: 3px; }
-  button, input { font: inherit; color: inherit; }
-  button { min-width: 0; min-height: var(--target); border: 1px solid var(--line); border-radius: .35rem; background: var(--surface); padding: .35em .6em; cursor: pointer; }
-  button:hover { border-color: var(--accent); }
-  button:disabled { color: var(--muted); cursor: wait; }
-  .field input { width: 100%; min-width: 0; min-height: var(--target); padding: .35em .55em; border: 1px solid var(--muted); border-radius: .35rem; background: var(--surface); caret-color: var(--accent); }
-  input::placeholder { color: var(--muted); opacity: 1; }
-  h1, h2, h3, p { margin: 0; }
-  h1 { font-size: 1.35rem; letter-spacing: -0.025em; }
-  h2 { font-size: 1.1rem; letter-spacing: -0.02em; }
-  h3 { font-size: 1rem; }
-  ol, ul { margin: 0; padding: 0; list-style: none; }
-  .app {
-    width: min(100%, 60rem);
-    margin-inline: auto;
-    padding-inline: max(.7rem, env(safe-area-inset-left, 0px)) max(.7rem, env(safe-area-inset-right, 0px));
-    padding-block: max(.65rem, env(safe-area-inset-top, 0px)) max(1.4rem, env(safe-area-inset-bottom, 0px));
+  body {
+    display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center;
+    background: var(--bg); color: var(--fg); font: 1rem/1.5 var(--font-ui);
+    text-align: left; word-break: keep-all; overflow-wrap: anywhere;
   }
-  .heading-row { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
-  .icon-button { min-width: var(--target); font-size: 1.15rem; }
-  #locate-me { width: 100%; margin-top: .65rem; }
-  #locate-me, .page-tabs [aria-current="page"] { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 700; }
-  #locate-me:hover:not(:disabled), .page-tabs [aria-current="page"]:hover { text-decoration: underline; }
-  .map-area { position: relative; isolation: isolate; min-width: 0; height: clamp(13rem, 48vh, 24rem); border: 1px solid var(--line); }
-  #map { width: 100%; height: 100%; background: var(--bg); }
-  .map-caption { position: absolute; z-index: 800; top: .65rem; left: .65rem; max-width: calc(100% - var(--target) - 1.95rem); padding: .25em .5em; background: var(--surface); color: var(--muted); border-radius: .25rem; font-size: .8rem; pointer-events: none; }
-  .map-tools { position: absolute; z-index: 800; bottom: 1.65rem; right: .65rem; }
-  .user-location { stroke: var(--location); fill: var(--location); }
-  .muted, .estimated { color: var(--muted); }
-  .planner { margin-top: .65rem; }
-  .stop-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: end; }
-  .field { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .2rem; }
-  .field label { font-size: .85rem; font-weight: 700; color: var(--muted); }
-  #from-field { grid-column: 1 / -1; }
-  #departure-details { grid-column: 1 / -1; grid-row: 2; }
-  #location-distance { font-size: .85rem; }
-  #to-field { grid-column: 1; grid-row: 3; }
-  #swap-stops { grid-column: 2; grid-row: 3; }
-  .time-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: end; margin-top: .4rem; }
-  .page-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; margin-block: .85rem 1.15rem; }
-  #departure-time, .time { font-family: var(--font-time); font-variant-numeric: tabular-nums; }
-  .notice, .journey-route, .journey-notes, .page-tabs button { word-break: keep-all; overflow-wrap: anywhere; }
-  .notice { margin-top: .5rem; color: var(--muted); font-size: .85rem; }
-  .now-content { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 1rem; }
-  .results-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .4rem; }
-  #result-count { color: var(--muted); font-size: .8rem; }
-  #result-status { margin-top: .5rem; }
-  .journey { padding-block: .7rem; border-bottom: 1px solid var(--line); }
-  #journey-list .journey { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start; gap: .5rem; }
-  :root:is([data-font-size="larger"], [data-font-size="largest"]) #journey-list .journey { grid-template-columns: minmax(0, 1fr); }
-  .journey-wait { font-size: 1.4rem; font-weight: 700; line-height: 1.25; word-break: keep-all; overflow-wrap: anywhere; }
-  :root:is([data-font-size="larger"], [data-font-size="largest"]) .journey-wait-chosen { font-size: 1.1rem; }
-  .journey-times { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; }
-  .journey-times span { display: inline-block; }
-  .journey-route { margin-top: .15rem; }
-  .journey-duration { color: var(--muted); font-size: .85rem; margin-top: .1rem; }
-  .journey-notes { margin-top: .35rem; font-size: .85rem; color: var(--muted); }
-  .journey-notes li + li { margin-top: .25rem; }
-  #timetable-list .journey { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .55rem; }
-  #timetable-list .past { color: var(--muted); }
-  #timetable-list .journey-notes { flex-basis: 100%; }
-  .journey-next, .journey-past, .journey-last { font-weight: 700; white-space: nowrap; }
-  .journey-next { color: var(--accent); }
-  .last-buses { margin-top: 1rem; display: grid; gap: .65rem; }
-  .last-outbound { background: var(--surface); border: 1px solid var(--accent); border-radius: .35rem; padding: .65rem; }
-  .last-buses h2 { margin-bottom: .3rem; }
-  .last-buses .journey { border: 0; padding-block: .2rem; }
-  .last-buses .journey-times, #tomorrow-first .journey-times { font-size: 1.1rem; }
-  .early-warning { color: var(--accent); font-size: .85rem; font-weight: 700; margin-top: .2rem; }
-  .direct-label { font-size: .85rem; font-weight: 700; margin-top: .5rem; }
-  #tomorrow-first { margin-top: .7rem; }
-  .sources { margin-top: 1.4rem; padding-top: .8rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
-  .sources p, .sources ul { margin-top: .45rem; }
-  #all-notes li + li { margin-top: .3rem; }
-  #source-list a, .map-popup-link, #kakao-directions { display: inline-flex; align-items: center; min-height: var(--target); }
-  .phone { user-select: text; white-space: nowrap; }
-  #settings {
-    width: min(24rem, calc(100% - 1rem)); max-height: calc(100% - 1rem);
-    padding: .75rem; color: var(--fg); background: var(--surface);
-    border: 1px solid var(--line); border-radius: .5rem;
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  ::selection { background: var(--accent); color: var(--on-accent); }
+  :focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+  h1, h2 { font-size: var(--font-title); }
+  ol, ul { list-style: none; }
+  a:not(:where(#bus-map *)) {
+    min-width: 0; min-height: 44px; max-width: 100%;
+    display: inline-flex; align-items: center; color: var(--accent); text-underline-offset: 0.2em;
   }
-  #settings::backdrop { background: rgb(0 0 0 / .5); }
-  .font-sizes { min-inline-size: 0; margin: .55rem 0; padding: .25rem 0 0; border: 0; }
-  .font-sizes legend { padding: 0; font-weight: 700; }
-  .font-sizes label { display: flex; align-items: center; gap: .45em; min-height: var(--target); cursor: pointer; }
-  .font-sizes input { width: 1em; height: 1em; margin: 0; accent-color: var(--accent); }
-  .font-preview { padding: .5rem; background: var(--bg); border-radius: .35rem; }
-  .font-preview h3 { color: var(--muted); font-size: .85rem; margin-bottom: .15rem; }
-  .popup-name { font-size: 1rem; }
-  .popup-lines { color: var(--muted); font-size: .8rem; margin-block: .2rem .5rem; }
-  .popup-actions { display: flex; flex-wrap: wrap; gap: .3rem; }
-  .place-label { color: var(--muted); font: 500 .7rem/1.4 var(--font-ui); text-align: center; white-space: nowrap; pointer-events: none !important; }
-  .place-label span { background: var(--bg); padding: .05em .25em; border-radius: .2rem; pointer-events: none; }
-  @media (min-width: 720px) {
-    .stop-fields { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
-    #from-field { grid-column: 1; grid-row: 1; }
-    #departure-details { grid-column: 1; }
-    #swap-stops { grid-column: 2; grid-row: 1; }
-    #to-field { grid-column: 3; grid-row: 1; }
-    .time-row { width: min(100%, 17rem); }
+  button:not(:where(#bus-map *)) {
+    position: relative; min-width: 0; max-width: 100%; min-height: max(36px, 1.5em + 12px); padding: 0 var(--pad);
+    font: inherit; font-weight: 700; color: var(--fg); text-align: left; word-break: keep-all; overflow-wrap: anywhere;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); cursor: pointer;
   }
-  @media (min-width: 900px) {
-    .now-content { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  /* The 1px border plus 4px outside it make a 36px button answer a 44px tap. */
+  button:not(:where(#bus-map *))::after { content: ''; position: absolute; inset: -5px; }
+  /* Scale independently of any transform used to position the control. */
+  :is(button, a, [role="option"]):not(:where(#bus-map *)) {
+    transition: scale 0.2s ease-out, background-color 0.2s ease-out, border-color 0.2s ease-out;
   }
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+  :is(button, a, [role="option"]):not(:where(#bus-map *, :disabled, [aria-disabled="true"])):active {
+    scale: 0.97; background-color: var(--accent-soft); border-color: var(--accent); transition-duration: 0.08s;
   }
+  button:not(:where(#bus-map *)) .ico * { transition: transform 0.2s ease-out; }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .ico * { transition-duration: 0.08s; }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .turn { transform: rotate(-22.5deg); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .cross { transform: scale(0.75); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .drop { transform: translateY(-3px); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .go-up { transform: translateY(3px); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .go-down { transform: translateY(-3px); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .corner { transform: scale(0.7); }
+  button:not(:where(#bus-map *)):disabled, #locate-me[aria-disabled="true"] { color: var(--muted); cursor: wait; }
+  #departure-time, .time { font-variant-numeric: tabular-nums; }
+  .notice, .muted, .estimated, #result-count, .journey-notes, .sources { color: var(--muted); }
 
-  /* Leaflet 1.9.4 essentials, inlined for the Artifact stylesheet policy. */
-  .leaflet-container { overflow: hidden; position: relative; outline-offset: -3px; -webkit-tap-highlight-color: var(--line); font: .8rem/1.5 var(--font-ui); touch-action: none; }
-  .leaflet-pane, .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-tile-container, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-zoom-box, .leaflet-image-layer, .leaflet-layer { position: absolute; left: 0; top: 0; }
-  .leaflet-container img.leaflet-tile { max-width: none !important; max-height: none !important; width: 256px; padding: 0; }
-  .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow { user-select: none; -webkit-user-drag: none; }
-  .leaflet-tile { filter: inherit; visibility: hidden; }
-  .leaflet-tile-loaded { visibility: inherit; }
-  .leaflet-container .leaflet-overlay-pane svg { max-width: none !important; max-height: none !important; }
-  .leaflet-pane { z-index: 400; }
-  .leaflet-tile-pane { z-index: 200; }
-  .leaflet-overlay-pane { z-index: 400; }
-  .leaflet-shadow-pane { z-index: 500; }
-  .leaflet-marker-pane { z-index: 600; }
-  .leaflet-tooltip-pane { z-index: 650; }
-  .leaflet-popup-pane { z-index: 700; }
-  .leaflet-map-pane canvas { z-index: 100; }
-  .leaflet-map-pane svg { z-index: 200; }
-  .leaflet-zoom-animated { transform-origin: 0 0; }
-  .leaflet-zoom-anim .leaflet-zoom-animated { transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1); }
-  .leaflet-zoom-anim .leaflet-tile, .leaflet-pan-anim .leaflet-tile { transition: none; }
-  .leaflet-zoom-anim .leaflet-zoom-hide { visibility: hidden; }
-  .leaflet-interactive { cursor: pointer; }
-  .leaflet-grab { cursor: grab; }
-  .leaflet-dragging .leaflet-grab, .leaflet-dragging .leaflet-interactive { cursor: grabbing; }
-  .leaflet-pane > svg path { pointer-events: none; }
-  .leaflet-pane > svg path.leaflet-interactive { pointer-events: auto; }
-  .leaflet-control { position: relative; z-index: 800; pointer-events: auto; float: left; clear: both; }
-  .leaflet-top, .leaflet-bottom { position: absolute; z-index: 1000; pointer-events: none; }
-  .leaflet-top { top: 0; } .leaflet-right { right: 0; } .leaflet-bottom { bottom: 0; } .leaflet-left { left: 0; }
-  .leaflet-right .leaflet-control { float: right; }
-  .leaflet-top .leaflet-control { margin-top: 12px; }
-  .leaflet-bottom .leaflet-control { margin-bottom: 8px; }
-  .leaflet-left .leaflet-control { margin-left: 12px; }
-  .leaflet-right .leaflet-control { margin-right: 12px; }
-  .leaflet-bar { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--surface); }
-  .leaflet-bar a { display: grid; place-items: center; width: var(--target); height: var(--target); background: var(--surface); color: var(--fg); text-decoration: none; font-size: 1.35rem; }
-  .leaflet-bar a + a { border-top: 1px solid var(--line); }
-  .leaflet-bar a:hover { background: var(--bg); }
-  .leaflet-bar a.leaflet-disabled { color: var(--muted); cursor: default; }
-  .leaflet-container .leaflet-control-attribution { margin: 0; padding: .1em .35em; background: var(--surface); color: var(--muted); font-size: .65rem; max-width: 100%; }
-  .leaflet-popup { position: absolute; text-align: center; margin-bottom: 20px; }
-  .leaflet-popup-content-wrapper { padding: 1px; text-align: left; border-radius: 8px; background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
-  .leaflet-popup-content { margin: 1rem; margin-inline-end: var(--target); max-width: min(13rem, calc(100vw - var(--target) - 3rem)); overflow-wrap: anywhere; }
-  .leaflet-container a.leaflet-popup-close-button { position: absolute; top: 0; right: 0; display: grid; place-items: center; width: var(--target); height: var(--target); font-size: 1.2rem; color: var(--muted); text-decoration: none; }
-  .leaflet-popup-tip-container { width: 40px; height: 20px; position: absolute; left: 50%; margin-top: -1px; margin-left: -20px; overflow: hidden; pointer-events: none; }
-  .leaflet-popup-tip { width: 17px; height: 17px; padding: 1px; margin: -10px auto 0; transform: rotate(45deg); background: var(--surface); border: 1px solid var(--line); }
-  .leaflet-tooltip { position: absolute; padding: .2em .5em; background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: .25rem; width: max-content; max-width: 12rem; overflow-wrap: break-word; font-size: .8rem; pointer-events: none; user-select: none; }
-  .leaflet-div-icon { background: var(--surface); border: 1px solid var(--line); }
-  .leaflet-container .leaflet-control-attribution a { color: var(--accent); }
+  .ico {
+    flex: none; width: 1.25em; height: 1.25em; overflow: visible; vertical-align: -0.25em;
+    fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  }
+  /* A button shows only its icon; aria-label carries the name. */
+  .ico-button { flex: none; display: inline-grid; place-items: center; min-width: max(36px, 1.5em + 12px); padding: 0; }
+  .ico-button .ico { vertical-align: 0; }
+  .with-ico { display: inline-flex; align-items: center; gap: 0.375em; }
+  .ico-info { color: var(--accent); }
+
+  /* The resting icon is the finished drawing, including under reduced motion. */
+  .ico * { transform-box: view-box; transform-origin: 50% 50%; }
+  .ico.play .turn { animation: ico-turn 0.5s ease-out; }
+  .ico.play .draw { animation: ico-draw 0.35s ease-out backwards; }
+  .ico.play .draw-late { animation: ico-draw 0.2s 0.25s ease-out backwards; }
+  .ico.play .drop { animation: ico-drop 0.45s ease-in-out; }
+  .ico.play .land { animation: ico-land 0.3s 0.3s ease-out backwards; }
+  .ico.play .go-up { animation: ico-go-up 0.45s ease-in-out; }
+  .ico.play .go-down { animation: ico-go-down 0.45s ease-in-out; }
+  .ico.play .corner { animation: ico-spread 0.35s ease-out; }
+  .ico.play .drive { animation: ico-drive 0.7s cubic-bezier(0.2, 0.7, 0.3, 1); }
+  .ico.play .rise { animation: ico-rise 0.6s ease-out; }
+  .ico.play .twinkle { animation: ico-twinkle 0.4s 0.45s ease-out backwards; transform-origin: 18px 5.5px; }
+  .ico.busy .drop { animation: ico-search 1s ease-in-out infinite; }
+  .ico.busy .land { animation: ico-shadow 1s ease-in-out infinite; }
+  @keyframes ico-turn { from { transform: rotate(-202.5deg); } }
+  @keyframes ico-draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
+  @keyframes ico-drop { from { transform: translateY(-3px); } 40% { transform: translateY(-8px); } }
+  @keyframes ico-land { from { transform: scaleX(0); opacity: 0; } }
+  @keyframes ico-go-up { from { transform: translateY(3px); } 45% { transform: translateY(-9px); opacity: 0; } 46% { transform: translateY(9px); opacity: 0; } }
+  @keyframes ico-go-down { from { transform: translateY(-3px); } 45% { transform: translateY(9px); opacity: 0; } 46% { transform: translateY(-9px); opacity: 0; } }
+  @keyframes ico-spread { from { transform: scale(0.7); } 40% { transform: scale(0.5); } }
+  @keyframes ico-drive { from { transform: translateX(-14px); opacity: 0; } }
+  @keyframes ico-rise { from { transform: translateY(7px) rotate(-35deg); opacity: 0; } }
+  @keyframes ico-twinkle { from { transform: scale(0); } }
+  @keyframes ico-search { 50% { transform: translateY(-4px); } }
+  @keyframes ico-shadow { 50% { transform: scaleX(0.5); } }
+
+  .app, .stack, .groups, dialog[open] {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-in);
+  }
+  .app, .groups, dialog[open] { gap: var(--gap-out); }
+  .app { width: min(100%, 44rem); padding-block: var(--pad) var(--gap-out); }
+  .inset { padding-inline: var(--page-gutter); }
+  header > :not(#planner), .field, #directions, [role="tablist"] { margin-inline: var(--page-gutter); }
+  .title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-in); }
+  #home-hint button {
+    justify-self: start; min-width: 44px; padding-inline: 0; border: 0;
+    color: var(--accent); text-decoration: underline;
+  }
+  :where(#home-hint) button { background: var(--bg); }
+  #summary { font-weight: 700; }
+  #toggle-planner, #directions { justify-self: start; }
+  #toggle-planner, #time-now { color: var(--accent); }
+  #time-now { min-width: max-content; }
+  .field {
+    display: grid; grid-template-columns: 2em minmax(0, 12em) auto; justify-content: start;
+    align-items: center; column-gap: var(--gap-in);
+  }
+  .field-time { grid-template-columns: 2em auto auto; }
+  .field label { font-weight: 700; white-space: nowrap; }
+  /* Transparent edges extend the tap area without reducing the input's text size. */
+  .field input {
+    width: 100%; min-width: 0; height: max(44px, 1.5em + 20px); padding: 0 var(--gap-in);
+    font: inherit; color: var(--fg); caret-color: var(--accent);
+    border: solid transparent; border-width: 4px 0; border-radius: var(--round) / calc(var(--round) + 4px);
+    background: var(--surface) padding-box; box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .field input[type="time"] { width: auto; max-width: 12em; }
+  .field input:focus-visible { outline-offset: -2px; }
+  .field input::placeholder { color: var(--muted); opacity: 1; }
+  #recent-to { display: flex; flex-wrap: wrap; gap: var(--gap-in); }
+  [role="option"] {
+    display: flex; align-items: center; column-gap: var(--gap-in);
+    min-height: 44px; margin-inline: var(--card-gutter); padding: var(--gap-in); border-radius: var(--round); cursor: pointer;
+    background: var(--surface); color: var(--fg);
+  }
+  [role="option"] strong { flex: none; max-width: calc(100% - var(--gap-in) - 1em); }
+  [role="option"] .muted {
+    font-size: max(0.875rem, 14px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  [role="option"][aria-selected="true"] {
+    background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px;
+  }
+  @media (hover: hover) {
+    button:not(:where(#bus-map *, .segments *, :disabled, [aria-disabled="true"])):hover {
+      background: var(--accent-soft); color: var(--fg); border-color: var(--accent);
+    }
+    [role="option"]:not(:where(#bus-map *)):hover {
+      background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px;
+    }
+  }
+  .segments {
+    display: grid; justify-self: start; justify-content: start; max-width: 100%;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--round);
+  }
+  .segments button {
+    grid-row: 1; min-width: 44px; min-height: max(34px, 1.5em + 10px); border: 0;
+    background: none; font-size: max(0.875rem, 14px); text-align: center; white-space: nowrap;
+    border-radius: calc(var(--round) - 1px);
+    transition: scale 0.2s ease-out, background-color 0.2s ease-out, color 0.2s ease-out;
+  }
+  .segments button::after { inset: -5px 0; }
+  .segments button:nth-of-type(1) { grid-column: 1; }
+  .segments button:nth-of-type(2) { grid-column: 2; }
+  .segments button:nth-of-type(3) { grid-column: 3; }
+  .segments button:nth-of-type(4) { grid-column: 4; }
+  .segments button:is([aria-selected="true"], [aria-pressed="true"]) { background: none; color: var(--on-accent); }
+  .segments button:focus-visible { z-index: 1; }
+  .segment-mark {
+    grid-row: 1; background: var(--accent); border-radius: calc(var(--round) - 1px); pointer-events: none;
+    transform-origin: 0 50%; transition: background-color 0.2s ease-out;
+  }
+  .segments:has(button:is([aria-selected="true"], [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]):active) .segment-mark {
+    background: color-mix(in srgb, var(--accent) 80%, var(--fg));
+  }
+  .segment-mark.slide { animation: segment-slide 0.28s cubic-bezier(0.3, 0.8, 0.3, 1); }
+  @keyframes segment-slide { from { transform: translateX(var(--from-x)) scaleX(var(--from-scale)); } }
+  /* Initial selection (including a saved size or hash) has no colour fade. */
+  .segment-mark:not(.slide) ~ button { transition-property: scale, background-color; }
+  #font-sizes button { padding-inline: var(--gap-in); }
+
+  [role="tabpanel"] { scroll-margin-top: 100vh; }
+  #journey-list:empty, #timetable-list:empty, #result-count:empty { display: none; }
+  .journey, .last-bus, #tomorrow-first { display: grid; grid-template-columns: minmax(0, 1fr); }
+  /* A journey inside a last bus or tomorrow's first bus shares its parent's card. */
+  li.journey, .last-bus, #tomorrow-first {
+    margin-inline: var(--card-gutter); padding: var(--gap-in); border-radius: var(--round-card);
+    background: var(--surface); color: var(--fg); font-size: max(0.875rem, 14px);
+  }
+  .journey.past { color: var(--muted); }
+  .journey-times, .last-bus h2, #tomorrow-first h2 { font-size: 1rem; }
+  .journey-times, .direct-label { font-weight: 700; }
+  .early-warning { color: var(--accent); font-weight: 700; }
+  .wait { font-size: var(--font-title); font-weight: 700; white-space: nowrap; }
+  .badge {
+    display: inline-block; padding-inline: var(--gap-in); border-radius: 999px;
+    background: var(--route-color); color: var(--route-ink); font-weight: 700;
+  }
+  dialog {
+    --side: max(var(--pad), var(--safe-left), var(--safe-right));
+    position: fixed; inset: calc(var(--pad) + var(--safe-top)) auto auto 50%; transform: translateX(-50%);
+    width: min(36rem, 100% - 2 * var(--side)); max-width: 100%;
+    max-height: calc(100% - 2 * var(--pad) - var(--safe-top) - var(--safe-bottom));
+    margin: 0; padding: var(--pad); overflow: auto;
+    background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--round-card);
+  }
+  dialog::backdrop { background: var(--fg); opacity: 0.4; }
+  .sources h2 { color: var(--fg); }
+  .phone { user-select: text; }
+
+  #map-frame {
+    position: relative; height: 60vh; min-height: 16rem; margin-inline: var(--card-gutter);
+    border-radius: var(--round); overflow: hidden;
+  }
+  #map-frame.is-full {
+    position: fixed; inset: 0; height: auto; min-height: 0; z-index: 2; margin: 0; border-radius: 0;
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+    background: var(--bg);
+  }
+  html:has(#map-frame.is-full) { overflow: hidden; }
+  #bus-map {
+    width: 100%; height: 100%; isolation: isolate;
+    background: var(--surface); color: var(--fg);
+  }
+  #bus-map:focus-visible { outline-offset: -3px; }
+  .map-loading { padding: var(--pad); }
+  #map-full { position: absolute; top: var(--gap-in); right: var(--gap-in); z-index: 1; }
+  #map-frame.is-full #map-full {
+    top: calc(var(--gap-in) + var(--safe-top));
+    right: calc(var(--gap-in) + var(--safe-right));
+  }
+  #bus-map.map-fallback {
+    display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: var(--gap-out) var(--gap-in);
+    padding: var(--pad); overflow: auto; overscroll-behavior: contain; align-content: start;
+  }
+  .map-fallback > * { grid-column: 1; }
+  .map-point {
+    position: relative; width: 16px; height: 16px; border-radius: 50%; pointer-events: none;
+    background: var(--fg); border: 2px solid var(--surface);
+  }
+  .map-origin { width: 24px; height: 24px; background: var(--accent); }
+  .map-rider { background: var(--accent); outline: 2px solid var(--fg); }
+  .map-label {
+    position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
+    width: max-content; max-width: min(48vw, 14rem); white-space: normal; text-align: left;
+    background: var(--surface); color: var(--fg); border: 1px solid var(--fg);
+    font: 700 1rem/1.5 var(--font-ui); padding-inline: var(--gap-in);
+    border-radius: var(--round); margin-bottom: var(--gap-in);
+  }
+  [role="tabpanel"].enter, dialog[open], dialog[open]::backdrop, #map-frame.is-full {
+    animation: page-in 0.18s ease-out;
+  }
+  @keyframes page-in { from { opacity: 0; } }
+  #planner.enter { animation: planner-in 0.2s ease-out; }
+  @keyframes planner-in { from { transform: translateY(-8px); opacity: 0; } }
+  #from-stop.swap { animation: swap-from 0.2s ease-out; }
+  #to-stop.swap { animation: swap-to 0.2s ease-out; }
+  @keyframes swap-from { from { transform: translateY(8px); } }
+  @keyframes swap-to { from { transform: translateY(-8px); } }
+  .field input.marked { animation: field-mark 0.4s ease-out; }
+  @keyframes field-mark { from { background-color: var(--accent-soft); } }
+  ol.enter > .journey:nth-child(-n+4), #tomorrow-first.enter { animation: card-in 0.2s ease-out backwards; }
+  ol.enter > .journey:nth-child(2) { animation-delay: 0.04s; }
+  ol.enter > .journey:nth-child(3) { animation-delay: 0.08s; }
+  ol.enter > .journey:nth-child(4) { animation-delay: 0.12s; }
+  @keyframes card-in { from { transform: translateY(8px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after, *::backdrop { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+  }
 </style>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <main id="bus-app" class="app" lang="ko">
-  <header id="common">
-    <div class="heading-row">
+  <header class="stack">
+    <div class="title-row">
       <h1>남해 버스</h1>
-      <button id="open-settings" class="icon-button" type="button" aria-label="설정" aria-haspopup="dialog" aria-controls="settings">⚙</button>
+      <button id="open-settings" class="ico-button" type="button" aria-label="설정" aria-haspopup="dialog" aria-controls="settings"></button>
     </div>
-    <button id="locate-me" type="button" hidden>📍 내 위치에서 출발</button>
-    <form id="planner" class="planner" aria-label="버스 경로 찾기">
-      <div class="stop-fields">
-        <div id="from-field" class="field"><label for="from-stop">출발 정류장</label><input id="from-stop" list="stop-options" value="남해공용터미널" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done"></div>
-        <div id="departure-details">
-          <p id="location-distance" class="muted" role="status" hidden></p>
-          <a id="kakao-directions" target="_blank" rel="noopener" hidden>카카오맵으로 길 찾기</a>
+    <div id="home-hint" class="stack" hidden>
+      <p>홈 화면에 추가하면 앱처럼 열려요. 공유 버튼을 누르고 '홈 화면에 추가'를 고르세요.</p>
+      <button type="button">닫기</button>
+    </div>
+    <p id="summary"></p>
+    <p id="location-warning" class="notice" role="status" hidden></p>
+    <p id="selection-notice" class="notice" role="status" hidden></p>
+    <button id="toggle-planner" type="button" aria-controls="planner" aria-expanded="false">바꾸기</button>
+    <form id="planner" class="stack" hidden>
+      <div id="from-field" class="stack">
+        <div class="field">
+          <label for="from-stop">출발</label>
+          <input id="from-stop" role="combobox" aria-expanded="false" aria-controls="from-suggest" aria-autocomplete="list"
+            placeholder="정류장 이름" autocomplete="off" enterkeyhint="done">
+          <button id="locate-me" class="ico-button" type="button" aria-label="내 위치에서 출발"></button>
         </div>
-        <div id="to-field" class="field"><label for="to-stop">도착 정류장</label><input id="to-stop" list="stop-options" value="상주" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done"></div>
-        <button id="swap-stops" class="icon-button" type="button" aria-label="출발과 도착 바꾸기">⇅</button>
+        <div id="from-suggest" class="stack" role="listbox" aria-label="출발 정류장 추천" hidden></div>
       </div>
-      <datalist id="stop-options"></datalist>
-      <div class="time-row"><div class="field"><label for="departure-time">출발 시각 · 한국 시간</label><input id="departure-time" type="time" required></div><button id="time-now" type="button">지금</button></div>
-      <p id="selection-notice" class="notice" hidden></p>
-      <p id="location-notice" class="notice" role="status" hidden></p>
+      <a id="directions" target="_blank" rel="noopener" hidden>카카오맵 길 찾기</a>
+      <div id="to-field" class="stack">
+        <div class="field">
+          <label for="to-stop">도착</label>
+          <input id="to-stop" role="combobox" aria-expanded="false" aria-controls="to-suggest" aria-autocomplete="list"
+            placeholder="정류장 이름" autocomplete="off" enterkeyhint="done">
+          <button id="swap-stops" class="ico-button" type="button" aria-label="반대 방향"></button>
+        </div>
+        <div id="to-suggest" class="stack" role="listbox" aria-label="도착 정류장 추천" hidden></div>
+        <div id="recent-to" class="inset" role="group" aria-label="최근 도착지" hidden></div>
+      </div>
+      <div class="field field-time">
+        <label for="departure-time">시각</label>
+        <input id="departure-time" type="time" required>
+        <button id="time-now" type="button">지금</button>
+      </div>
     </form>
   </header>
-  <nav id="page-tabs" class="page-tabs" aria-label="페이지 선택">
-    <button id="tab-now" type="button" aria-controls="now" aria-current="page">지금 버스</button>
-    <button id="tab-timetable" type="button" aria-controls="timetable">전체 시간표</button>
-  </nav>
-  <section id="now" aria-labelledby="tab-now">
-    <div class="now-content">
-      <section id="results" aria-labelledby="results-title">
-        <p id="results-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
-        <div class="results-heading"><h2 id="results-title">탈 수 있는 버스</h2><span id="result-count"></span></div>
+
+  <div class="segments" role="tablist" aria-label="버스 화면">
+    <span class="segment-mark" aria-hidden="true"></span>
+    <button id="tab-now" type="button" role="tab" aria-controls="now" aria-selected="true">지금 버스</button>
+    <button id="tab-timetable" type="button" role="tab" aria-controls="timetable" aria-selected="false" tabindex="-1">전체 시간표</button>
+    <button id="tab-map" type="button" role="tab" aria-controls="map" aria-selected="false" tabindex="-1">지도</button>
+  </div>
+
+  <section id="now" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
+    <section id="results" class="groups" aria-labelledby="results-title">
+      <p id="results-summary" class="visually-hidden" aria-live="polite" aria-atomic="true"></p>
+      <div class="stack inset">
+        <h2 id="results-title">탈 수 있는 버스</h2>
+        <span id="result-count"></span>
         <p id="result-status" hidden></p>
-        <ol id="journey-list"></ol>
-        <div id="tomorrow-first" hidden></div>
-      </section>
-      <div>
-        <section class="map-area" aria-label="버스 노선 지도">
-          <div id="map" role="region" aria-label="정류장을 눌러 출발과 도착을 고르는 지도"></div>
-          <p id="map-caption" class="map-caption">정류장을 눌러 출발·도착 선택</p>
-          <div class="map-tools"><button id="fit-map" type="button">전체 노선</button></div>
-        </section>
-        <p id="map-notice" class="notice" role="status" hidden></p>
+      </div>
+      <ol id="journey-list" class="stack"></ol>
+      <div id="tomorrow-first" hidden></div>
+    </section>
+  </section>
+  <section id="timetable" class="groups" role="tabpanel" aria-labelledby="tab-timetable" tabindex="0" hidden>
+    <div class="stack inset">
+      <h2>전체 시간표</h2>
+      <p id="timetable-time" class="muted" hidden></p>
+      <p id="timetable-status" role="status" hidden></p>
+    </div>
+    <div class="stack">
+      <ol id="timetable-list" class="stack"></ol>
+      <div id="last-buses" class="stack" hidden>
+        <section id="last-outbound" class="last-bus" aria-label="막차"></section>
+        <section id="last-return" class="last-bus" aria-label="돌아오는 막차"></section>
       </div>
     </div>
-    <div id="last-buses" class="last-buses" hidden>
-      <section id="last-outbound" class="last-outbound" aria-label="오늘 마지막 버스"></section>
-      <section id="last-return" aria-label="돌아오는 막차"></section>
+  </section>
+  <section id="map" role="tabpanel" aria-labelledby="tab-map" tabindex="0" hidden>
+    <div id="map-frame">
+      <div id="bus-map" role="region" aria-label="버스 경로 지도"></div>
+      <button id="map-full" class="ico-button" type="button" aria-label="크게 보기"></button>
     </div>
   </section>
-  <section id="timetable" aria-labelledby="tab-timetable" hidden>
-    <p id="timetable-status" role="status" hidden></p>
-    <ol id="timetable-list"></ol>
-  </section>
-  <footer class="sources"><h2>시간표와 안내</h2><ul id="source-list"></ul>
-    <p>계절별로 시간이 바뀔 수 있어요 · 문의 <span id="contact" class="phone"></span></p>
-    <p>국토교통부 전국 버스정류장 위치정보 (2026-11-09)</p>
-    <p>시간표에 없는 시각은 ‘약’으로 표시해요. 추정 출발은 2분 일찍 안내해요. 실시간 도착 정보가 아니에요.</p>
-    <ul id="all-notes"></ul>
-    <p id="osm-attribution" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></p>
-  </footer>
+
   <dialog id="settings" aria-labelledby="settings-title">
-    <form method="dialog">
-      <div class="heading-row">
-        <h2 id="settings-title">설정</h2>
-        <button id="close-settings" class="icon-button" type="submit" aria-label="설정 닫기">✕</button>
+    <div class="title-row">
+      <h2 id="settings-title">설정</h2>
+      <button id="close-settings" class="ico-button" type="button" aria-label="설정 닫기"></button>
+    </div>
+    <section class="stack">
+      <h2 id="font-title">글자 크기</h2>
+      <div id="font-sizes" class="segments" role="group" aria-labelledby="font-title">
+        <span class="segment-mark" aria-hidden="true"></span>
+        <button type="button" data-size="small" aria-pressed="false">작게</button>
+        <button type="button" data-size="normal" aria-pressed="true">보통</button>
+        <button type="button" data-size="large" aria-pressed="false">크게</button>
+        <button type="button" data-size="largest" aria-pressed="false">아주 크게</button>
       </div>
-      <fieldset class="font-sizes">
-        <legend>글자 크기</legend>
-        <label><input type="radio" name="font-size" value="normal" checked> 보통</label>
-        <label><input type="radio" name="font-size" value="large"> 크게</label>
-        <label><input type="radio" name="font-size" value="larger"> 더 크게</label>
-        <label><input type="radio" name="font-size" value="largest"> 아주 크게</label>
-      </fieldset>
-      <div class="font-preview">
-        <h3>미리 보기</h3>
-        <p>12분 남음 · 16:45 출발</p>
-      </div>
-    </form>
+      <p class="time"><span class="wait">12분 남음</span> · 16:45 출발</p>
+    </section>
+    <section class="stack sources">
+      <h2>안내</h2>
+      <ul id="source-list" class="stack"></ul>
+      <p>계절마다 시간이 바뀔 수 있어요 · 문의 <span id="contact" class="phone"></span></p>
+      <p>국토교통부 전국 버스정류장 위치정보 (2026-11-09)</p>
+      <p>‘약’은 계산한 시각이에요. ‘약’ 출발은 2분 일찍 보여 줘요. 실시간 정보가 아니에요.</p>
+      <ul id="all-notes" class="stack"></ul>
+    </section>
   </dialog>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<template id="ico-settings"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g class="turn"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1"/><path stroke-width="3.4" stroke-linecap="butt" d="M12 2v3.6M12 18.4V22M2 12h3.6M18.4 12H22M4.93 4.93l2.55 2.55M16.52 16.52l2.55 2.55M19.07 4.93l-2.55 2.55M7.48 16.52l-2.55 2.55"/></g></svg></template>
+<template id="ico-close"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g class="cross"><path class="draw" pathLength="1" stroke-dasharray="1" d="M6 6l12 12"/><path class="draw-late" pathLength="1" stroke-dasharray="1" d="M18 6 6 18"/></g></svg></template>
+<template id="ico-place"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><g class="drop"><path d="M12 19.5S5.8 13.8 5.8 8.7a6.2 6.2 0 0 1 12.4 0c0 5.1-6.2 10.8-6.2 10.8z"/><circle cx="12" cy="8.7" r="2"/></g><path class="land" d="M8.5 22.5h7"/></svg></template>
+<template id="ico-swap"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="go-up" d="M7.5 20V4.5M3.5 8.5l4-4 4 4"/><path class="go-down" d="M16.5 4v15.5M12.5 15.5l4 4 4-4"/></svg></template>
+<template id="ico-expand"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path class="corner" d="M4 9.5V4h5.5M14.5 4H20v5.5M20 14.5V20h-5.5M9.5 20H4v-5.5"/></svg></template>
+<template id="ico-bus"><svg class="ico ico-info" viewBox="0 0 24 24" aria-hidden="true"><g class="drive"><path d="M5 18H4.5A1.5 1.5 0 0 1 3 16.5V6.5A1.5 1.5 0 0 1 4.5 5h14.2a1.5 1.5 0 0 1 1.45 1.1L21.5 11v5.5A1.5 1.5 0 0 1 20 18h-.5M10 18h4.5M3 11.5h18.5M9 5v6.5M15 5v6.5"/><circle cx="7.5" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></g></svg></template>
+<template id="ico-last"><svg class="ico ico-info" viewBox="0 0 24 24" aria-hidden="true"><path class="rise" d="M20 14.8A8.5 8.5 0 1 1 9.7 4.2a7 7 0 0 0 10.3 10.6z"/><path class="twinkle" d="M18 3v5M15.5 5.5h5"/></svg></template>
+<template id="ico-return"><svg class="ico ico-info" viewBox="0 0 24 24" aria-hidden="true"><path class="draw" pathLength="1" stroke-dasharray="1" d="M10 20h5.5a5.25 5.25 0 0 0 0-10.5H4"/><path class="draw-late" pathLength="1" stroke-dasharray="1" d="M9 4.5l-5 5 5 5"/></svg></template>
 <script>/*DATA*/</script>
 <script>/*ENGINE*/</script>
+<script>window.NAMHAE_KAKAO_KEY = /*KAKAO_KEY*/;</script>
 <script>/*APP*/</script>

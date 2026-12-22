@@ -16,6 +16,10 @@ fi
 IMG="$1"; X="$2"; Y="$3"; W="$4"; H="$5"; SCALE="$6"; OUT="$7"
 CHROME="${CHROME:-/c/Program Files/Google/Chrome/Application/chrome.exe}"
 PYTHON="${PYTHON:-python}"
+CHROME_FLAGS=()
+if [[ "$OSTYPE" == linux* && -v CI ]]; then
+  CHROME_FLAGS+=(--no-sandbox)
+fi
 
 if [ ! -f "$IMG" ]; then
   echo "no such image: $IMG" >&2
@@ -24,13 +28,7 @@ fi
 
 to_win() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
 to_url() {
-  if command -v cygpath >/dev/null 2>&1; then
-    local win_path
-    win_path="$(cygpath -m "$1")"
-    printf 'file:///%s' "$(printf '%s' "$win_path" | sed -e 's/%/%25/g' -e 's/ /%20/g' -e 's/#/%23/g')"
-  else
-    "$PYTHON" -I -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "$1"
-  fi
+  "$PYTHON" -I -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).as_uri())' "$(to_win "$1")"
 }
 
 # Output size and image offset (float math in awk).
@@ -56,8 +54,7 @@ cleanup() {
 trap cleanup EXIT
 
 IMG_URL="$(to_url "$IMG_ABS")"
-CROP_URL="$(to_url "$TMP/crop.html")"
-
+PAGE_URL="$(to_url "$TMP/crop.html")"
 cat > "$TMP/crop.html" <<HTML
 <!doctype html>
 <html><head><meta charset="utf-8"><style>
@@ -69,12 +66,12 @@ img { position: absolute; left: ${LEFT}px; top: ${TOP}px;
 HTML
 
 rm -f "$OUT_ABS"
-"$CHROME" --headless=new --disable-gpu --no-first-run --hide-scrollbars \
+"$CHROME" "${CHROME_FLAGS[@]}" --headless=new --disable-gpu --no-first-run --hide-scrollbars \
   --force-device-scale-factor=1 \
   --user-data-dir="$(to_win "$TMP/profile")" \
   --window-size="${OW},${OH}" \
   --screenshot="$(to_win "$OUT_ABS")" \
-  "$CROP_URL" >/dev/null 2>&1 || true
+  "$PAGE_URL" >/dev/null 2>&1 || true
 
 if [ ! -s "$OUT_ABS" ]; then
   echo "crop failed: $OUT_ABS was not written" >&2

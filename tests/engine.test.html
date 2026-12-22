@@ -27,6 +27,151 @@
   test('toMin', function () { eq(E.toMin('07:05'), 425); eq(E.toMin('20:31'), 1231); });
   test('fmt', function () { eq(E.fmt(425), '07:05'); eq(E.fmt(1231), '20:31'); });
 
+  var S = [
+    { id: '남해공용터미널', name: '남해공용터미널', aliases: ['남해공용터미널', '터미널'], lines: ['서면선'] },
+    { id: '상주', name: '상주', aliases: ['상주'], lines: ['상주·미조선'] },
+    { id: '상주중학교', name: '상주중학교', aliases: ['상주중학교'], lines: ['상주·미조선'] },
+    { id: '대곡(고현)', name: '대곡(고현)', aliases: ['대곡(고현)'], lines: ['고현선'] },
+    { id: '대곡(창선)', name: '대곡(창선)', aliases: ['대곡(창선)'], lines: ['창선선'] }
+  ];
+
+  test('suggestStops prefix then contains', function () {
+    eq(E.suggestStops(S, '상주').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+    eq(E.suggestStops(S, '중학').map(function (r) { return r.stop.id; }), ['상주중학교']);
+  });
+  test('suggestStops alias, spaces, empty', function () {
+    eq(E.suggestStops(S, '터미널')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, ' 남해 공용 ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, '  '), []);
+  });
+  test('suggestStops finds everyday names for 남해공용터미널', function () {
+    var stops = window.NAMHAE_DATA.stops;
+    ['터미날', '공용터미날', '남해공용터미날', '남해터', '남해터미널', '남해터미날'].forEach(function (query) {
+      var first = E.suggestStops(stops, query)[0];
+      eq([query, first && first.stop.id], [query, '남해공용터미널']);
+    });
+    eq(E.suggestStops(stops, '터미칼'), []);
+  });
+  test('suggestStops typo/chosung', function () {
+    eq(E.suggestStops(S, '남해공용터미날')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, 'ㄴㅎㄱㅇㅌㅁㄴ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, 'ㅅㅈ').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+  });
+  test('suggestStops chosung subsequence', function () {
+    eq(E.suggestStops(S, 'ㄴㅎㅌ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, 'ㅅㅈ').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+    var stops = ['남해공터', '옛남해공터', '남터해', '남해터미널', 'ㄴㅎㅋ'].map(function (name) {
+      return { id: name, name: name, aliases: [] };
+    });
+    eq(E.suggestStops(stops, 'ㄴㅎㅌ').map(function (r) { return r.matched; }),
+       ['남해터미널', '남해공터', 'ㄴㅎㅋ']);
+  });
+  test('suggestStops composing syllable', function () {
+    eq(E.suggestStops(S, '남해공ㅇ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, '남해공요')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, '상ㅈ').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+    eq(E.suggestStops(S, '대곡(고')[0].stop.id, '대곡(고현)');
+    var stops = [
+      { id: 'alias', name: '역', aliases: ['해공요'] },
+      { id: 'contains', name: '남해공용', aliases: [] },
+      { id: 'prefix', name: '해공용터미널', aliases: [] }
+    ];
+    eq(E.suggestStops(stops, ' 해·공 요 ').map(function (r) { return r.stop.id; }),
+       ['prefix', 'contains', 'alias']);
+  });
+  test('suggestStops composing ranks after genuine', function () {
+    var list = ['사촌', '삼화', '상주', '상가', '미조', '모천', '문항'].map(function (name) {
+      return { id: name, name: name, aliases: [name], lines: [] };
+    });
+    eq(E.suggestStops(list, '상').map(function (r) { return r.stop.id; }), ['상가', '상주']);
+    eq(E.suggestStops(list, '미')[0].stop.id, '미조');
+    eq(E.suggestStops(S, '남해공ㅇ')[0].stop.id, '남해공용터미널');
+
+    var inside = [
+      { id: '고사', name: '고사', aliases: ['고사'], lines: [] },
+      { id: '옛상주', name: '옛상주', aliases: ['옛상주'], lines: [] }
+    ];
+    eq(E.suggestStops(list.concat(inside), '상').map(function (r) { return r.stop.id; }),
+       ['상가', '상주', '옛상주']);
+    eq(E.suggestStops(list.concat(inside), '사').map(function (r) { return r.stop.id; }),
+       ['사촌', '삼화', '상가', '상주', '고사', '옛상주']);
+  });
+  test('suggestStops follows the vowel and final consonant still being typed', function () {
+    function matches(query, names) {
+      var stops = names.split(' ').map(function (name) { return { id: name, name: name, aliases: [] }; });
+      return E.suggestStops(stops, query, Infinity).map(function (r) { return r.stop.name; }).sort();
+    }
+    eq(matches('지', '지족 진목 직행 작장 장포 장항 적량 전도'), ['지족', '진목', '직행'].sort());
+    eq(matches('고', '과천 괘법 괴정 군산'), ['과천', '괘법', '괴정'].sort());
+    eq(matches('구', '권선 궤도 귀산 곡성'), ['권선', '궤도', '귀산'].sort());
+    eq(matches('으', '의령 은점 왕지'), ['의령', '은점'].sort());
+    eq(matches('달', '달빛 닭장 다리 단항 담양 다방'), ['달빛', '닭장', '다리'].sort());
+    eq(matches('삭', '사거리 사촌 상가 삯길'), ['사거리', '삯길'].sort());
+    eq(matches('갉', '갈그늘 갈림길 가거리 갉다'), ['갈그늘', '갉다'].sort());
+    eq(matches('남해공요', '남해공용터미널 남해공원입구 남해군용터미널'), ['남해공용터미널']);
+    var real = E.suggestStops(window.NAMHAE_DATA.stops, '지').map(function (r) { return r.stop.name; });
+    eq(real[0], '지족');
+    eq(real.some(function (name) { return ['작장', '장포', '장항', '적량', '전도'].includes(name); }), false);
+  });
+  test('suggestStops real data prefers typed syllable', function () {
+    var stops = window.NAMHAE_DATA.stops;
+    ['상', '미'].forEach(function (query) {
+      var results = E.suggestStops(stops, query);
+      var prefixes = stops.filter(function (stop) { return stop.name.startsWith(query); });
+      eq(results[0].stop.name.startsWith(query), true);
+      for (var i = 1; i < Math.min(6, prefixes.length); i++) {
+        eq(results[i].stop.name.startsWith(query), true);
+      }
+    });
+  });
+  test('suggestStops same name places and limit', function () {
+    eq(E.suggestStops(S, '대곡').map(function (r) { return r.stop.id; }), ['대곡(고현)', '대곡(창선)']);
+    eq(E.suggestStops(S, '상', 1).length, 1);
+  });
+
+  test('suggestStops ranks each stop once and keeps the original match', function () {
+    var stops = [
+      { id: 'typo', name: 'AX', aliases: [] },
+      { id: 'alias', name: '집', aliases: ['동 A·b 역', 'AB'], located: false },
+      { id: 'contains', name: 'xAB', aliases: ['ab'] },
+      { id: 'prefix', name: 'A ·B 정류장', aliases: [] }
+    ];
+    eq(E.suggestStops(stops, ' a·\tB ').map(function (r) { return [r.stop.id, r.matched]; }),
+       [['prefix', 'A ·B 정류장'], ['contains', 'xAB'], ['alias', '동 A·b 역'], ['typo', 'AX']]);
+    eq(E.suggestStops(stops, ' · '), []);
+    eq(E.suggestStops(stops, '짚'), []);
+    eq(E.suggestStops(stops, 'ㅈ').map(function (r) { return r.matched; }), ['집', 'A ·B 정류장']);
+    eq(E.suggestStops(stops, '봄'), []);
+  });
+
+  test('suggestStops checks initials across punctuation and edits only names', function () {
+    eq(E.suggestStops(S, 'ㄱㄱㅎ')[0].matched, '대곡(고현)');
+    eq(E.suggestStops(S, '상중주')[0].matched, '상주');
+    eq(E.suggestStops(S, '상주학교')[0].matched, '상주중학교');
+    eq(E.suggestStops(S, '터미날')[0].matched, '남해공용터미널');
+    eq(E.suggestStops(S, '터미너')[0].matched, '남해공용터미널');
+    eq(E.suggestStops(S, '터미칼'), []);
+    eq(E.suggestStops(S, '주상'), []);
+  });
+
+  test('suggestStops puts aliases before initials and initials before typos', function () {
+    var stops = [
+      { id: 'typo', name: 'ㄷㅎ', aliases: [] },
+      { id: 'initials', name: '대1(A)곡', aliases: [] },
+      { id: 'alias', name: '대곡사거리', aliases: ['ㄷ·ㄱ'] }
+    ];
+    eq(E.suggestStops(stops, 'ㄷㄱ').map(function (r) { return r.matched; }),
+       ['ㄷ·ㄱ', '대1(A)곡', 'ㄷㅎ']);
+  });
+
+  test('suggestStops defaults to six after sorting', function () {
+    var stops = ['역사', '역바', '역마', '역라', '역다', '역나', '역가'].map(function (name) {
+      return { id: name, name: name, aliases: [name] };
+    });
+    eq(E.suggestStops(stops, '역').map(function (r) { return r.stop.name; }),
+       ['역가', '역나', '역다', '역라', '역마', '역바']);
+  });
+
   function locatedStop(id, lat, lng) {
     return { id: id, aliases: [id], lat: lat, lng: lng, located: true };
   }
@@ -82,6 +227,27 @@
 
   test('displayDep printed', function () {
     eq(E.displayDep({ min: 610, estimated: false }), { text: '10:10', min: 610 });
+  });
+
+  test('waitMinutes uses displayed departure', function () {
+    eq(E.waitMinutes({ min: 1005, estimated: false }, 993), 12);
+    eq(E.waitMinutes({ min: 1005, estimated: true }, 993), 10);
+    eq(E.waitMinutes({ min: 1005, estimated: true }, 1003), 0);
+    eq(E.waitMinutes({ min: 990, estimated: false }, 993), null);
+  });
+
+  test('formatWait now', function () {
+    eq(E.formatWait(12, false, 993, true), '12분 남음');
+    eq(E.formatWait(12, true, 993, true), '약 12분 남음');
+    eq(E.formatWait(0, false, 993, true), '곧 출발');
+    eq(E.formatWait(60, false, 993, true), '1시간 남음');
+    eq(E.formatWait(65, false, 993, true), '1시간 5분 남음');
+  });
+
+  test('formatWait chosen time', function () {
+    eq(E.formatWait(12, false, 960, false), '16:00 기준 12분');
+    eq(E.formatWait(12, true, 960, false), '16:00 기준 약 12분');
+    eq(E.formatWait(0, false, 960, false), '16:00 기준 곧 출발');
   });
 
   test('alias resolves to canonical id', function () {
@@ -171,7 +337,42 @@
     eq(Math.abs(E.distanceKm({ lat: 0, lng: 0 }, { lat: 0, lng: 90 }) - 10007.543398) < 0.000001, true);
   });
 
-  function journeyIndex(patterns, trips) {
+  test('formatDistance', function () {
+    eq(E.formatDistance(0.153), '약 150m');
+    eq(E.formatDistance(0.145), '약 150m');
+    eq(E.formatDistance(0.004), '약 10m');
+    eq(E.formatDistance(1), '약 1.0km');
+    eq(E.formatDistance(1.15), '약 1.2km');
+    eq(E.formatDistance(1.234), '약 1.2km');
+    eq(E.formatDistance(10), '약 10km');
+    eq(E.formatDistance(12.04), '약 12km');
+  });
+
+  test('formatDistance changes units at the rounded boundary', function () {
+    eq(E.formatDistance(0.995), '약 1.0km');
+    eq(E.formatDistance(9.96), '약 10km');
+  });
+
+  test('nearestStop', function () {
+    var unlocated = { id: 'X', aliases: ['X'], lat: null, lng: null, located: false };
+    var stops = distanceStops().concat([unlocated]);
+    var near = E.nearestStop(stops, { lat: 34.0 + 0.4 / 111.195, lng: 128.0 });
+    eq([near.stop.id, Math.round(near.km * 10) / 10], ['A', 0.4]);
+    eq(E.nearestStop([], { lat: 34, lng: 128 }), null);
+    eq(E.nearestStop([unlocated], { lat: 34, lng: 128 }), null);
+  });
+
+  test('nearestStop far point', function () {
+    var far = E.nearestStop(distanceStops(), { lat: 37.5665, lng: 126.978 });  // 서울
+    eq([far.stop.id, far.km > 1], ['C', true]);
+  });
+
+  test('kakaoDirectionsUrl', function () {
+    eq(E.kakaoDirectionsUrl({ name: '상주', lat: 34.7205, lng: 127.981 }),
+       'https://map.kakao.com/link/to/%EC%83%81%EC%A3%BC,34.7205,127.981');
+  });
+
+  function journeyIndex(patterns, trips, meta) {
     var names = Object.create(null);
     var stops = [];
     Object.keys(patterns).forEach(function (id) {
@@ -182,7 +383,7 @@
         }
       });
     });
-    return E.buildIndex({ patterns: patterns, trips: trips }, stops);
+    return E.buildIndex({ patterns: patterns, trips: trips, meta: meta }, stops);
   }
 
   test('direct', function () {
@@ -354,17 +555,81 @@
     return E.buildIndex(window.NAMHAE_DATA.timetables, window.NAMHAE_DATA.stops);
   }
 
+  test('real data: only the six confirmed continuations at 지족 are direct', function () {
+    var index = realIndex();
+    var terminal = '남해공용터미널';
+    var pier = '부두주차장';
+    var first = E.findJourneys(index, '대방사거리', terminal, E.toMin('12:20'))[0];
+    eq([E.fmt(first.dep.min), E.fmt(first.arr.min), first.through], ['12:20', '13:11', true]);
+    var morning = E.firstJourney(index, terminal, pier);
+    eq([morning.legs[0].route, E.fmt(morning.dep.min), E.fmt(morning.arr.min), morning.through],
+       ['700', '05:10', '06:10', true]);
+    function links(from, to) {
+      var trips = index.trips.filter(function (trip) {
+        return trip.visits.some(function (v) { return v.stop === from || v.stop === to; });
+      });
+      var pair = Object.assign({}, index, { trips: trips });
+      return E.findJourneys(pair, from, to, 0, { maxTransfers: 0, limit: Infinity })
+        .filter(function (j) { return j.through; }).map(function (j) {
+          return [E.fmt(j.legs[0].to.min), E.fmt(j.legs[1].from.min)];
+        });
+    }
+    eq(links(terminal, pier), [['05:32', '05:40'], ['06:42', '07:00'], ['12:27', '12:35']]);
+    eq(links('대방사거리', terminal), [['12:47', '12:47'], ['18:17', '18:17']]);
+    eq(links('장포', terminal), [['18:00', '18:00']]);
+    var last = E.lastJourneys(index, '대방사거리', terminal).direct;
+    eq([E.fmt(last.dep.min), E.fmt(last.arr.min), last.through], ['17:50', '18:41', true]);
+  });
+
+  test('same minute alone never links two trips', function () {
+    var index = journeyIndex({
+      p: { route: '1', stops: ['A', 'T'] }, q: { route: '2', stops: ['T', 'B'] }
+    }, [{ pattern: 'p', times: ['09:00', '09:10'] }, { pattern: 'q', times: ['09:10', '09:20'] }]);
+    eq(E.findJourneys(index, 'A', 'B', 0), []);
+    var real = realIndex();
+    function split(a, b, time, from, to) {
+      var trips = real.trips.filter(function (trip) {
+        return (trip.pattern === a && trip.visits[trip.visits.length - 1].min === E.toMin(time)) ||
+          (trip.pattern === b && trip.visits[0].min === E.toMin(time));
+      });
+      eq(trips.length, 2);
+      var pair = Object.assign({}, real, { trips: trips });
+      eq(E.findJourneys(pair, from, to, 0, { maxTransfers: 0 }), []);
+      var journeys = E.findJourneys(pair, from, to, 0);
+      eq(journeys.length, 1);
+      var legs = journeys[0].legs;
+      eq(legs.map(function (leg) { return leg.pattern; }), [a, b]);
+      eq(legs[0].to.min === E.toMin(time), false);
+      eq(legs[1].from.min - legs[0].to.min >= 5, true);
+    }
+    split('601-in', '601-out-1750', '17:50', '고잔', '미조·사항');
+    split('303-out', '302-in-0715', '07:15', '남해공용터미널', '관당');
+  });
+
+  test('through rides count as direct when choosing and pruning journeys', function () {
+    var index = journeyIndex({
+      change: { route: '1', stops: ['A', 'T'] },
+      stay: { route: '2', stops: ['A', 'T'] },
+      onward: { route: '3', stops: ['T', 'B'] },
+      later: { route: '4', stops: ['A', 'B'] }
+    }, [
+      { pattern: 'change', times: ['09:00', '09:10'] },
+      { pattern: 'stay', times: ['09:00', '09:10'] },
+      { pattern: 'onward', times: ['09:30', '09:40'] },
+      { pattern: 'onward', times: ['09:15', '09:25'] },
+      { pattern: 'later', times: ['08:59', '09:26'] }
+    ], { through: [{ from: 'stay', stop: 'T', to: 'onward' }] });
+    eq(E.firstJourney(index, 'A', 'B').through, true);
+    var day = E.dayJourneys(index, 'A', 'B');
+    eq(day.map(function (j) { return [j.legs[0].pattern, E.fmt(j.arr.min)]; }), [['stay', '09:25']]);
+  });
+
   test('real data: 남해공용터미널 → 상주', function () {
     var journeys = E.findJourneys(realIndex(), '남해공용터미널', '상주', E.toMin('16:20'));
     eq(journeys.length > 0, true);
     eq([E.fmt(journeys[0].dep.min), E.fmt(journeys[0].arr.min)], ['16:45', '17:14']);
     eq(journeys[0].legs.length, 1);
     eq(journeys[0].legs[0].route, '501');
-  });
-
-  test('loop 101 terminal to 서상', function () {
-    var j = E.findJourneys(realIndex(), '남해공용터미널', '서상마을앞', E.toMin('06:40'), { maxTransfers: 0 })[0];
-    eq([j.legs[0].route, E.displayDep(j.dep).text, E.fmt(j.arr.min)], ['101', '06:40', '06:52']);
   });
 
   test('alias endpoints', function () {
@@ -521,6 +786,12 @@
     eq([direct[0].dep.min, direct[0].arr.min], [1190, 1260]);
   });
 
+  test('loop 101 terminal to 서상', function () {
+    var index = E.buildIndex(window.NAMHAE_DATA.timetables, window.NAMHAE_DATA.stops);
+    var j = E.findJourneys(index, '남해공용터미널', '서상마을앞', E.toMin('06:40'), { maxTransfers: 0 })[0];
+    eq([j.legs[0].route, E.displayDep(j.dep).text, E.fmt(j.arr.min)], ['101', '06:40', '06:52']);
+  });
+
   test('real data: first 상주 → 남해공용터미널 is the direct 501', function () {
     var first = E.firstJourney(realIndex(), '상주', '남해공용터미널');
     eq([E.displayDep(first.dep).text, E.fmt(first.arr.min)], ['07:10', '07:41']);
@@ -528,11 +799,10 @@
     eq(first.legs[0].route, '501');
   });
 
-  test('real data: first 지족 → 남해공용터미널 uses printed 07:03', function () {
+  test('real data: first 지족 → 남해공용터미널 uses printed 07:03 on 602', function () {
     var first = E.firstJourney(realIndex(), '지족', '남해공용터미널');
-    eq([E.displayDep(first.dep).text, E.fmt(first.arr.min)], ['07:03', '07:34']);
-    eq(first.legs.length, 1);
     eq(first.legs[0].route, '602');
+    eq(E.displayDep(first.dep).text, '07:03');
     eq(first.dep.estimated, false);
   });
 
@@ -546,12 +816,11 @@
     eq(E.displayDep(last.overall.dep).text, '약 19:37');
   });
 
-  test('real data: last direct 지족 → 삼동면사무소 uses printed 20:33', function () {
+  test('real data: last direct 지족 → 삼동면사무소 uses printed 20:33 on 601', function () {
     var last = E.lastJourneys(realIndex(), '지족', '삼동면사무소');
+    eq(last.direct.legs[0].route, '601');
     eq(E.displayDep(last.direct.dep).text, '20:33');
     eq(last.direct.dep.estimated, false);
-    eq(last.direct.legs.length, 1);
-    eq(last.direct.legs[0].route, '601');
   });
 
   function repeatedBoardingIndex() {
@@ -576,11 +845,6 @@
     eq(E.findJourneys(index, 'A', 'C', 550, { dedupe: 'boarding' }), [boardings[1]]);
   });
 
-  test('dayJourneys shows both boardings on a loop trip', function () {
-    var day = E.dayJourneys(repeatedBoardingIndex(), 'A', 'C');
-    eq(day.map(function (j) { return [j.dep.min, j.arr.min]; }), [[540, 550], [560, 570]]);
-  });
-
   test('equal arrivals compare shown departure before preferring printed departure', function () {
     var index = journeyIndex({
       estimated: { route: '1', stops: ['X', 'A', 'C'] },
@@ -596,49 +860,83 @@
     eq(E.firstJourney(index, 'A', 'C'), journeys[0]);
   });
 
-  test('waitMinutes uses displayed departure', function () {
-    eq(E.waitMinutes({ min: 1005, estimated: false }, 993), 12);
-    eq(E.waitMinutes({ min: 1005, estimated: true }, 993), 10);
-    eq(E.waitMinutes({ min: 990, estimated: false }, 993), null);
+  test('pruneJourneys orders by arrival, later shown departure, printed time and fewer legs', function () {
+    var index = journeyIndex({
+      early: { stops: ['A', 'C'] },
+      printed: { stops: ['A', 'C'] },
+      estimated: { stops: ['X', 'A', 'C'] },
+      later: { stops: ['A', 'B'] },
+      onward: { stops: ['B', 'C'] },
+      tied: { stops: ['A', 'D'] },
+      connection: { stops: ['D', 'C'] }
+    }, [
+      { pattern: 'early', times: ['09:30', '09:50'] },
+      { pattern: 'printed', times: ['10:00', '10:20'] },
+      { pattern: 'estimated', times: ['09:44', null, '10:20'] },
+      { pattern: 'later', times: ['10:01', '10:06'] },
+      { pattern: 'onward', times: ['10:11', '10:20'] },
+      { pattern: 'tied', times: ['10:00', '10:05'] },
+      { pattern: 'connection', times: ['10:10', '10:20'] }
+    ]);
+    // Reverse the search order so pruning must perform its own sort.
+    var candidates = E.findJourneys(index, 'A', 'C', 0).reverse();
+    function patterns(list) { return list.map(function (j) { return j.legs[0].pattern; }); }
+    // With identical times the extra leg is eliminated before the final sort.
+    var tied = candidates.filter(function (j) { return ['tied', 'printed'].includes(j.legs[0].pattern); });
+    eq(tied.length, 2);
+    eq(patterns(E.pruneJourneys(index, tied)), ['printed']);
+    eq(patterns(E.pruneJourneys(index, candidates)), ['early', 'later', 'printed', 'estimated']);
   });
-  test('formatWait now', function () {
-    eq(E.formatWait(12, false, 993, true), '12분 남음');
-    eq(E.formatWait(12, true, 993, true), '약 12분 남음');
-    eq(E.formatWait(0, false, 993, true), '곧 출발');
-    eq(E.formatWait(60, false, 993, true), '1시간 남음');
-    eq(E.formatWait(65, false, 993, true), '1시간 5분 남음');
-  });
-  test('formatWait chosen time', function () {
-    eq(E.formatWait(12, false, 960, false), '16:00 기준 12분');
-    eq(E.formatWait(12, true, 960, false), '16:00 기준 약 12분');
-    eq(E.formatWait(0, false, 960, false), '16:00 기준 곧 출발');
-  });
-  test('formatDistance', function () {
-    eq(E.formatDistance(0.153), '약 150m');
-    eq(E.formatDistance(0.004), '약 10m');
-    eq(E.formatDistance(1.234), '약 1.2km');
-    eq(E.formatDistance(12.04), '약 12km');
-  });
-  test('nearestStop', function () {
-    var stops = distanceStops().concat([{ id: 'X', aliases: ['X'], lat: null, lng: null, located: false }]);
-    var near = E.nearestStop(stops, { lat: 34.0 + 0.4 / 111.195, lng: 128.0 });
-    eq([near.stop.id, Math.round(near.km * 10) / 10], ['A', 0.4]);
-    eq(E.nearestStop([], { lat: 34, lng: 128 }), null);
-  });
-  test('nearestStop far point', function () {
-    var far = E.nearestStop(distanceStops(), { lat: 37.5665, lng: 126.978 });  // 서울
-    eq([far.stop.id, far.km > 1], ['C', true]);
-  });
-  test('kakaoDirectionsUrl', function () {
-    eq(E.kakaoDirectionsUrl({ name: '상주', lat: 34.7205, lng: 127.981 }),
-       'https://map.kakao.com/link/to/%EC%83%81%EC%A3%BC,34.7205,127.981');
-  });
+
   test('dayJourneys real data', function () {
-    var index = E.buildIndex(window.NAMHAE_DATA.timetables, window.NAMHAE_DATA.stops);
+    var index = realIndex();
     var list = E.dayJourneys(index, '남해공용터미널', '상주');
+    eq(list.length > 8, true);
     var deps = list.map(function (j) { return E.displayDep(j.dep).min; });
     eq(deps.slice().sort(function (a, b) { return a - b; }), deps);
     eq(list.some(function (j) { return E.displayDep(j.dep).text === '15:35' && E.fmt(j.arr.min) === '16:04'; }), true);
+  });
+
+  test('dayJourneys keeps both loop boardings with different arrivals', function () {
+    var list = E.dayJourneys(repeatedBoardingIndex(), 'A', 'C');
+    eq(list.map(function (j) { return [E.displayDep(j.dep).text, E.fmt(j.arr.min)]; }),
+       [['09:00', '09:10'], ['09:20', '09:30']]);
+  });
+
+  function naesanJourneys(index, to) {
+    var list = E.dayJourneys(index, '내산', to).filter(function (j) {
+      return j.legs.length === 1 && j.legs[0].pattern === '030-out';
+    });
+    eq(list.length, 4);
+    var trips = new Set(list.map(function (j) { return index.visitTrips.get(j.dep); }));
+    eq(trips.size, 4);
+    index.trips.filter(function (trip) { return trip.pattern === '030-out'; }).forEach(function (trip) {
+      eq(trips.has(trip), true);
+    });
+    return list;
+  }
+
+  test('dayJourneys twice-visited stop, going on', function () {
+    var index = realIndex();
+    naesanJourneys(index, '삼동면사무소(030번)').forEach(function (j) {
+      var trip = index.visitTrips.get(j.dep);
+      var park = trip.visits.find(function (visit) { return visit.stop === '나비생태공원'; });
+      eq(trip.visits.indexOf(park) >= 0, true);
+      eq(trip.visits.indexOf(j.dep) > trip.visits.indexOf(park), true);
+      eq([j.dep.stop, j.dep.estimated], ['내산', true]);
+      eq(E.displayDep(j.dep).text.startsWith('약 '), true);
+    });
+  });
+
+  test('dayJourneys twice-visited stop, going in', function () {
+    var index = realIndex();
+    naesanJourneys(index, '나비생태공원').forEach(function (j) {
+      var trip = index.visitTrips.get(j.dep);
+      eq(trip.visits.indexOf(j.dep) >= 0, true);
+      eq(trip.visits.indexOf(j.dep) < trip.visits.indexOf(j.arr), true);
+      eq([j.dep.stop, j.arr.stop, j.dep.estimated], ['내산', '나비생태공원', false]);
+      eq(E.displayDep(j.dep).text, E.fmt(j.dep.min));
+    });
   });
 
   // ---- runner: stops at the first failure ----

@@ -15,7 +15,6 @@ SPEC = importlib.util.spec_from_file_location(
 )
 BUILDER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
-_Candidate = BUILDER._Candidate
 build_stops = BUILDER.build_stops
 
 FIELDS = [
@@ -32,7 +31,7 @@ class BuildStopsTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.folder = Path(self.directory.name)
 
-    def build(self, rows, stops=None, aliases=None, patterns=None):
+    def build(self, rows, stops=None, aliases=None, patterns=None, approx=None):
         csv_path = self.folder / "stations.csv"
         with csv_path.open("w", encoding="cp949", newline="") as stream:
             writer = csv.DictWriter(stream, fieldnames=FIELDS)
@@ -42,6 +41,7 @@ class BuildStopsTest(unittest.TestCase):
                 writer.writerow({
                     "정류장번호": str(index), "정류장명": name,
                     "위도": lat, "경도": lng,
+                    "모바일단축번호": str(1000 + index),
                     "도시명": city[0] if city else "경상남도 남해군",
                 })
         names_path = self.folder / "names.json"
@@ -50,7 +50,39 @@ class BuildStopsTest(unittest.TestCase):
         timetables_path.write_text(json.dumps({"patterns": patterns or {
             "test": {"line": "상주·미조선", "stops": stops}
         }}, ensure_ascii=False), encoding="utf-8")
-        return build_stops(csv_path, names_path, timetables_path)
+        if approx is None:
+            return build_stops(csv_path, names_path, timetables_path)
+        approx_path = self.folder / "approx.json"
+        approx_path.write_text(json.dumps(approx, ensure_ascii=False), encoding="utf-8")
+        return build_stops(csv_path, names_path, timetables_path, approx_path=approx_path)
+
+    def test_csv_ids_pin_rows(self):
+        rows = [("X", 34.71, 128.00), ("X", 34.90, 128.02), ("A", 34.70, 128.00)]
+
+        def coordinates(mapping):
+            result = self.build(rows, ["A", "X(b)"], {"X(b)": mapping})
+            stop = next(s for s in result if s["id"] == "X(b)")
+            return stop["lat"], stop["lng"]
+
+        self.assertEqual(coordinates(["X"]), (34.71, 128.00))
+        self.assertEqual(coordinates({"csv_ids": ["1001"]}), (34.90, 128.02))
+        self.assertEqual(coordinates({"csv_ids": ["1000", "1001"]}), (34.805, 128.01))
+        with self.assertRaisesRegex(ValueError, "9999"):
+            coordinates({"csv_ids": ["1001", "9999"]})
+
+    def test_approx_entry_uses_midpoint(self):
+        anchors = [("A", 34.0, 128.0), ("C", 34.002, 128.002)]
+        for extra in ([], [("B", 34.8, 128.1)]):
+            with self.subTest(csv_has_b=bool(extra)):
+                result = self.build(anchors + extra, ["A", "B", "C"],
+                                    approx={"B": {"between": ["A", "C"]}})
+                stops = {s["id"]: s for s in result}
+                b = stops["B"]
+                self.assertEqual((b["lat"], b["lng"]), (34.001, 128.001))
+                self.assertIs(b["located"], True)
+                self.assertIs(b["approx"], True)
+                self.assertNotIn("approx", stops["A"])
+                self.assertNotIn("approx", stops["C"])
 
     def test_merges_pair(self):
         result = self.build([
@@ -62,6 +94,14 @@ class BuildStopsTest(unittest.TestCase):
             "located": True, "lines": ["상주·미조선"], "aliases": ["상주"],
         }])
 
+    def test_far_candidate_names(self):
+        _Candidate = BUILDER._Candidate
+        far_candidate_names = BUILDER.far_candidate_names
+        a = _Candidate((34.7000, 127.9000), True)
+        b = _Candidate((34.7005, 127.9005), True)   # a에서 약 70 m
+        c = _Candidate((34.8000, 127.9000), True)   # a에서 약 11 km
+        self.assertEqual(far_candidate_names({"가": [a, b], "나": [a, c]}), ["나"])
+
     def test_far_same_name_not_merged(self):
         result = self.build([
             ("이전", 34.70, 128.00),
@@ -70,13 +110,6 @@ class BuildStopsTest(unittest.TestCase):
         ], ["이전", "표기"], {"표기": ["CSV후보"]})
         stop = next(s for s in result if s["id"] == "표기")
         self.assertEqual((stop["lat"], stop["lng"]), (34.71, 128.00))
-
-    def test_far_candidate_names(self):
-        far_candidate_names = BUILDER.far_candidate_names
-        a = _Candidate((34.7000, 127.9000), True)
-        b = _Candidate((34.7005, 127.9005), True)   # a에서 약 70 m
-        c = _Candidate((34.8000, 127.9000), True)   # a에서 약 11 km
-        self.assertEqual(far_candidate_names({"가": [a, b], "나": [a, c]}), ["나"])
 
     def test_alias(self):
         result = self.build([

@@ -36,6 +36,121 @@
     return index;
   }
 
+  function stopSearchText(text) {
+    return text.trim().replace(/[\s·]/g, '').replace(/[A-Z]/g, function (letter) {
+      return letter.toLowerCase();
+    });
+  }
+
+  function syllableInitial(character) {
+    var initials = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+    var code = character.charCodeAt(0);
+    if (code < 0xAC00 || code > 0xD7A3) return '';
+    return initials[Math.floor((code - 0xAC00) / 588)];
+  }
+
+  function hangulInitials(name) {
+    var result = '';
+    for (var i = 0; i < name.length; i++) result += syllableInitial(name[i]);
+    return result;
+  }
+
+  function initialSubsequence(initials, text) {
+    if (initials[0] !== text[0]) return false;
+    var next = 1;
+    for (var i = 1; i < initials.length && next < text.length; i++) {
+      if (initials[i] === text[next]) next++;
+    }
+    return next === text.length;
+  }
+
+  // Hangul syllables have 21 vowels, each with 28 possible endings.
+  var vowelExtensions = { 8: [9, 10, 11], 13: [14, 15, 16], 18: [19] }; // ㅗ, ㅜ, ㅡ
+  var endings = ['', 'ㄱ', 'ㄲ', 'ㄱㅅ', 'ㄴ', 'ㄴㅈ', 'ㄴㅎ', 'ㄷ', 'ㄹ', 'ㄹㄱ', 'ㄹㅁ', 'ㄹㅂ', 'ㄹㅅ', 'ㄹㅌ',
+    'ㄹㅍ', 'ㄹㅎ', 'ㅁ', 'ㅂ', 'ㅂㅅ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+
+  function composingSyllable(name, pos, last) {
+    var typed = last.charCodeAt(0) - 0xAC00;
+    if (typed < 0) return true; // A lone initial already matched.
+    var target = name.charCodeAt(pos) - 0xAC00;
+    var vowel = Math.floor(typed / 28) % 21;
+    var nextVowel = Math.floor(target / 28) % 21;
+    var ending = endings[typed % 28];
+    if (vowel !== nextVowel) return !ending && (vowelExtensions[vowel] || []).includes(nextVowel);
+    var nextEnding = endings[target % 28];
+    if (nextEnding.startsWith(ending)) return true;
+    // The last consonant can move to the next syllable when its vowel arrives.
+    return nextEnding === ending.slice(0, -1) && pos + 1 < name.length &&
+      syllableInitial(name[pos + 1]) === ending.slice(-1);
+  }
+
+  function composingPosition(name, stem, initial, last) {
+    if (!initial) return -1;
+    for (var i = 0; i + stem.length < name.length; i++) {
+      var pos = i + stem.length;
+      if (name.startsWith(stem, i) && syllableInitial(name[pos]) === initial &&
+          composingSyllable(name, pos, last)) return i;
+    }
+    return -1;
+  }
+
+  // After the first mismatch, one replacement or one skipped character must suffice.
+  function oneEditApart(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    var i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    if (i === a.length && i === b.length) return false;
+    var j = i;
+    if (a.length >= b.length) i++;
+    if (b.length >= a.length) j++;
+    return a.slice(i).join('') === b.slice(j).join('');
+  }
+
+  function suggestStops(stops, query, limit) {
+    // Riders also spell 터미널 as 터미날 or leave 공용 out of the terminal name.
+    var text = stopSearchText(query).replace(/터미날/g, '터미널').replace(/^남해터/, '남해공용터');
+    if (!text) return [];
+    if (limit === undefined) limit = 6;
+    var chars = Array.from(text);
+    var last = chars[chars.length - 1];
+    var initial = /^[ㄱ-ㅎ]$/.test(last) ? last : syllableInitial(last);
+    var stem = text.slice(0, -1);
+    var consonants = /^[ㄱ-ㅎ]+$/.test(text);
+    var seen = new Set();
+    var matches = [];
+    stops.forEach(function (stop) {
+      if (seen.has(stop.id)) return;
+      var name = stopSearchText(stop.name);
+      var composing = composingPosition(name, stem, initial, last);
+      var matched = stop.name;
+      var score;
+      if (name.startsWith(text)) score = 0;
+      else if (composing === 0) score = 0.5;
+      else if (name.includes(text)) score = 1;
+      else if (composing > 0) score = 1.5;
+      else {
+        var alias = stop.aliases.find(function (value) { return stopSearchText(value).includes(text); });
+        var initials = consonants ? hangulInitials(name) : '';
+        if (alias) {
+          score = 2;
+          matched = alias;
+        } else if (initials.includes(text)) score = 3;
+        else if (initialSubsequence(initials, text)) score = 3.5;
+        else if (chars.length >= 2 && oneEditApart(chars, Array.from(name))) score = 4;
+        else return;
+      }
+      seen.add(stop.id);
+      matches.push({ stop: stop, matched: matched, score: score });
+    });
+    matches.sort(function (a, b) {
+      return a.score - b.score || a.stop.name.length - b.stop.name.length ||
+        a.stop.name.localeCompare(b.stop.name, 'ko');
+    });
+    return matches.slice(0, limit).map(function (match) {
+      return { stop: match.stop, matched: match.matched };
+    });
+  }
+
   function distanceKm(a, b) {
     var radians = Math.PI / 180;
     var dLat = (b.lat - a.lat) * radians;
@@ -49,8 +164,11 @@
   }
 
   function formatDistance(km) {
-    if (km < 1) return '약 ' + Math.max(10, Math.round(km * 100) * 10) + 'm';
-    if (km < 10) return '약 ' + Math.round(km * 10) / 10 + 'km';
+    // Convert to metres first so 0.145 km rounds up from exactly 145 m.
+    var tensOfMeters = Math.round(km * 1000 / 10);
+    if (tensOfMeters < 100) return '약 ' + Math.max(1, tensOfMeters) * 10 + 'm';
+    var tenthsOfKm = Math.round(km * 10);
+    if (tenthsOfKm < 100) return '약 ' + (tenthsOfKm / 10).toFixed(1) + 'km';
     return '약 ' + Math.round(km) + 'km';
   }
 
@@ -59,7 +177,7 @@
     stops.forEach(function (stop) {
       if (!stop.located) return;
       var km = distanceKm(point, stop);
-      if (nearest === null || km < nearest.km) nearest = { stop: stop, km: km };
+      if (!nearest || km < nearest.km) nearest = { stop: stop, km: km };
     });
     return nearest;
   }
@@ -132,14 +250,12 @@
   function formatWait(minutes, estimated, baseMin, baseIsNow) {
     var prefix = baseIsNow ? '' : fmt(baseMin) + ' 기준 ';
     if (minutes === 0) return prefix + '곧 출발';
-
     var hours = Math.floor(minutes / 60);
-    var remaining = minutes % 60;
-    var duration = minutes + '분';
-    if (hours > 0) {
-      duration = hours + '시간' + (remaining ? ' ' + remaining + '분' : '');
-    }
-    return prefix + (estimated ? '약 ' : '') + duration + (baseIsNow ? ' 남음' : '');
+    var remainder = minutes % 60;
+    var parts = [];
+    if (hours) parts.push(hours + '시간');
+    if (remainder) parts.push(remainder + '분');
+    return prefix + (estimated ? '약 ' : '') + parts.join(' ') + (baseIsNow ? ' 남음' : '');
   }
 
   function buildIndex(timetables, stops) {
@@ -148,18 +264,31 @@
     for (var i = 0; i < stops.length; i++) {
       stopsById[stops[i].id] = stops[i];
     }
-    var visitTrips = new Map();
     var trips = timetables.trips.map(function (trip, tripIndex) {
       var pattern = timetables.patterns[trip.pattern];
-      var indexedTrip = {
+      return {
         tripIndex: tripIndex,
         pattern: trip.pattern,
         route: pattern.route,
         line: pattern.line,
         visits: expandTrip(trip, pattern, stopsByName)
       };
-      indexedTrip.visits.forEach(function (visit) { visitTrips.set(visit, indexedTrip); });
-      return indexedTrip;
+    });
+    var through = (timetables.meta && timetables.meta.through) || [];
+    through.forEach(function (rule) {
+      var stop = stopsByName[rule.stop].id;
+      var onward = trips.filter(function (trip) {
+        return trip.pattern === rule.to && trip.visits[0].stop === stop;
+      }).sort(function (a, b) { return a.visits[0].min - b.visits[0].min; });
+      trips.forEach(function (trip) {
+        var last = trip.visits[trip.visits.length - 1];
+        if (trip.pattern !== rule.from || last.stop !== stop) return;
+        trip.throughTrip = onward.find(function (next) { return next.visits[0].min >= last.min; });
+      });
+    });
+    var visitTrips = new Map();
+    trips.forEach(function (trip) {
+      trip.visits.forEach(function (visit) { visitTrips.set(visit, trip); });
     });
     return { stopsByName: stopsByName, stopsById: stopsById, trips: trips, visitTrips: visitTrips };
   }
@@ -169,9 +298,13 @@
     return stop ? stop.id : null;
   }
 
+  function changes(journey) {
+    return journey.through ? 0 : journey.legs.length - 1;
+  }
+
   function compareJourneys(a, b) {
     return a.arr.min - b.arr.min || displayDep(b.dep).min - displayDep(a.dep).min ||
-      (a.dep.estimated - b.dep.estimated) || a.legs.length - b.legs.length;
+      (a.dep.estimated - b.dep.estimated) || changes(a) - changes(b);
   }
 
   function makeLeg(trip, from, to) {
@@ -196,8 +329,9 @@
     index.trips.forEach(function (tripA) {
       // Default: one best journey per trip. Boarding mode keeps one per visit.
       var best = null;
-      function consider(legs) {
+      function consider(legs, through) {
         var journey = makeJourney(legs);
+        if (through) journey.through = true;
         if (best === null || compareJourneys(journey, best) < 0) best = journey;
       }
 
@@ -209,8 +343,18 @@
           var arrival = visitsA[k];
           if (arrival.stop === to) {
             consider([makeLeg(tripA, departure, arrival)]);
+            continue;
           }
-          if (maxTransfers === 0 || arrival.estimated || arrival.stop === from || arrival.stop === to) continue;
+          var onward = k === visitsA.length - 1 && tripA.throughTrip;
+          if (onward) {
+            for (var next = 1; next < onward.visits.length; next++) {
+              if (onward.visits[next].stop === to) {
+                consider([makeLeg(tripA, departure, arrival),
+                  makeLeg(onward, onward.visits[0], onward.visits[next])], true);
+              }
+            }
+          }
+          if (maxTransfers === 0 || arrival.estimated || arrival.stop === from) continue;
 
           for (var b = 0; b < index.trips.length; b++) {
             var tripB = index.trips[b];
@@ -254,7 +398,7 @@
       var previous = best.get(key);
       if (!previous || displayDep(journey.dep).min > displayDep(previous.dep).min ||
           (displayDep(journey.dep).min === displayDep(previous.dep).min &&
-           journey.legs.length < previous.legs.length)) best.set(key, journey);
+           changes(journey) < changes(previous))) best.set(key, journey);
     });
     var candidates = Array.from(best.values());
     return candidates.filter(function (journey) {
@@ -262,16 +406,18 @@
       return !candidates.some(function (other) {
         var otherDeparture = displayDep(other.dep).min;
         return otherDeparture >= departure && other.arr.min <= journey.arr.min &&
-          other.legs.length <= journey.legs.length &&
+          changes(other) <= changes(journey) &&
           (otherDeparture > departure || other.arr.min < journey.arr.min ||
-           other.legs.length < journey.legs.length);
+           changes(other) < changes(journey));
       });
     }).sort(compareJourneys);
   }
 
   function dayJourneys(index, from, to) {
-    return pruneJourneys(index, findJourneys(index, from, to, 0, { limit: Infinity, dedupe: 'boarding' }))
-      .sort(function (a, b) { return compareDepartures(a, b, false); });
+    var journeys = findJourneys(index, from, to, 0, { limit: Infinity, dedupe: 'boarding' });
+    return pruneJourneys(index, journeys).sort(function (a, b) {
+      return compareDepartures(a, b, false);
+    });
   }
 
   function lastJourneys(index, from, to) {
@@ -297,6 +443,7 @@
     toMin: toMin,
     fmt: fmt,
     indexStopsByName: indexStopsByName,
+    suggestStops: suggestStops,
     distanceKm: distanceKm,
     formatDistance: formatDistance,
     nearestStop: nearestStop,
