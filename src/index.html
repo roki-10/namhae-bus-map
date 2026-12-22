@@ -86,8 +86,9 @@
     background: var(--accent); color: var(--on-accent); border-color: var(--accent);
   }
   .segments button:focus-visible { z-index: 1; }
-  #journey-list:empty, #result-count:empty { display: none; }
+  #journey-list:empty, #timetable-list:empty, #result-count:empty { display: none; }
   .journey, .last-bus, #tomorrow-first { padding: var(--pad); background: var(--surface); color: var(--fg); }
+  .journey.past { color: var(--muted); }
   .last-bus .journey, #tomorrow-first .journey { padding: 0; }
   .journey-times { font-size: var(--font-title); font-weight: 700; }
   .early-warning { color: var(--accent); font-weight: 700; }
@@ -221,9 +222,12 @@
       <div id="tomorrow-first" class="stack" hidden></div>
     </section>
   </section>
-  <section id="timetable" class="stack inset" role="tabpanel" aria-labelledby="tab-timetable" tabindex="0" hidden>
-    <h2>전체 시간표</h2>
-    <div id="timetable-list"></div>
+  <section id="timetable" class="groups" role="tabpanel" aria-labelledby="tab-timetable" tabindex="0" hidden>
+    <div class="stack inset">
+      <h2>전체 시간표</h2>
+      <p id="timetable-status" role="status" hidden></p>
+    </div>
+    <ol id="timetable-list" class="groups"></ol>
     <div id="last-buses" class="groups" hidden>
       <section id="last-outbound" class="stack last-bus" aria-label="오늘 마지막 버스"></section>
       <section id="last-return" class="stack last-bus" aria-label="돌아오는 막차"></section>

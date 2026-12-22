@@ -345,11 +345,14 @@
     app.setStops('남해공용터미널', '상주');
     var card = currentCards()[0];
     var left = byId('summary').getBoundingClientRect().left;
-    [byId('summary'), document.querySelector('[role="tablist"]'), card.querySelector('.wait'),
-      card.querySelector('.journey-times'), card.querySelector('.journey-route')].forEach(function (node) {
+    function checkLeft(node) {
       assert(visible(node) && Math.abs(node.getBoundingClientRect().left - left) <= 1, 'left ' + node.textContent);
       assert(['left', 'start'].includes(getComputedStyle(node).textAlign), 'alignment ' + node.textContent);
-    });
+    }
+    [byId('summary'), document.querySelector('[role="tablist"]'), card.querySelector('.wait'),
+      card.querySelector('.journey-times'), card.querySelector('.journey-route')].forEach(checkLeft);
+    app.showPage('timetable');
+    document.querySelectorAll('#timetable h2, #timetable .journey-times, #timetable .journey-route').forEach(checkLeft);
   });
 
   test('ui: departed bus removed', function () {
@@ -399,6 +402,13 @@
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
   }
 
+  function checkContrast(node, background) {
+    var bg = luminance(getComputedStyle(background).backgroundColor);
+    var fg = luminance(getComputedStyle(node).color);
+    var contrast = (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+    assert(visible(node) && contrast >= 4.5, node.textContent + ' contrast ' + contrast);
+  }
+
   test('ui: badge contrast', function () {
     ['상주', '수산', '지족'].forEach(function (id) {
       app.setStops('남해공용터미널', id);
@@ -406,13 +416,7 @@
         var badges = card.querySelectorAll('.badge');
         assert(badges.length > 0 && badges.length === card.querySelectorAll('.journey-route').length,
           'missing route badge');
-        badges.forEach(function (badge) {
-          var style = getComputedStyle(badge);
-          var bg = luminance(style.backgroundColor);
-          var fg = luminance(style.color);
-          var contrast = (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
-          assert(visible(badge) && contrast >= 4.5, badge.textContent + ' contrast ' + contrast);
-        });
+        badges.forEach(function (badge) { checkContrast(badge, badge); });
       });
     });
   });
@@ -433,6 +437,145 @@
     eq(byId('result-status').textContent, '오늘 남은 버스가 없어요', 'last bus status');
     assert(visible(byId('tomorrow-first')) && byId('tomorrow-first').querySelector('.journey-times'), 'tomorrow');
     eq(byId('tomorrow-first').querySelector('.wait'), null, 'no negative wait for tomorrow');
+  });
+
+  var timetableIndex = engine.buildIndex(window.NAMHAE_DATA.timetables, stops);
+
+  function noonTimetable() {
+    app.setClock(function () { return '12:00'; });
+    app.setStops('남해공용터미널', '가천다랭이');
+    app.showPage('timetable');
+    return Array.from(byId('timetable-list').children);
+  }
+
+  test('ui: timetable lists whole day', function () {
+    var rows = noonTimetable();
+    var day = engine.dayJourneys(timetableIndex, '남해공용터미널', '가천다랭이');
+    eq(rows.length, day.length, 'whole day');
+    rows.forEach(function (row, i) {
+      var times = row.firstElementChild;
+      assert(visible(times) && times.matches('.journey-times'), 'times first');
+      eq(times.textContent.replace(/^▶ 다음 /, ''), engine.displayDep(day[i].dep).text + ' → ' +
+        engine.fmt(day[i].arr.min), 'times at row ' + i);
+      eq(row.querySelector('.wait'), null, 'no wait in timetable');
+    });
+    eq(rows[0].firstElementChild.textContent, '06:20 → 06:56', 'first boarding');
+    eq(rows[0].querySelector('.badge').textContent, '408', 'first route');
+  });
+
+  test('ui: past rows dimmed and next marked', function () {
+    var rows = noonTimetable();
+    var root = document.documentElement;
+    var theme = root.dataset.theme;
+    rows.forEach(function (row) {
+      var departure = row.firstElementChild.textContent.replace(/^▶ 다음 /, '').slice(0, 5);
+      eq(row.classList.contains('past'), departure < '12:00', 'past at ' + departure);
+    });
+    var next = rows.find(function (row) { return !row.classList.contains('past'); });
+    eq((byId('timetable-list').textContent.match(/▶ 다음/g) || []).length, 1, 'next marker count');
+    eq(next.firstElementChild.textContent, '▶ 다음 12:25 → 13:24', 'first non-past times');
+    try {
+      ['light', 'dark'].forEach(function (mode) {
+        root.dataset.theme = mode;
+        var muted = getComputedStyle(byId('last-outbound').querySelector('.muted')).color;
+        rows.filter(function (row) { return row.classList.contains('past'); }).forEach(function (row) {
+          row.querySelectorAll('*').forEach(function (node) {
+            if (node.matches('.badge')) checkContrast(node, node);
+            else {
+              eq(getComputedStyle(node).color, muted, mode + ' past ' + node.textContent);
+              checkContrast(node, row);
+            }
+          });
+        });
+      });
+    } finally {
+      if (theme === undefined) delete root.dataset.theme;
+      else root.dataset.theme = theme;
+    }
+  });
+
+  test('ui: transfer rows labelled', function () {
+    app.setStops('가천다랭이', '상주');
+    app.showPage('timetable');
+    var day = engine.dayJourneys(timetableIndex, '가천다랭이', '상주');
+    var rows = byId('timetable-list').children;
+    assert(day.length > 0 && rows.length === day.length, 'missing transfer journeys');
+    day.forEach(function (journey, i) {
+      var name = timetableIndex.stopsById[journey.legs[0].to.stop].name;
+      var lines = rows[i].querySelectorAll('.journey-route');
+      eq(lines.length, 2, 'legs at row ' + i);
+      assert(lines[0].textContent.includes(name + '까지') && lines[1].textContent.includes(name + '에서'),
+        'missing transfer at ' + name);
+    });
+  });
+
+  test('ui: last buses on timetable', function () {
+    noonTimetable();
+    var last = byId('last-buses');
+    assert(visible(last) && byId('timetable').contains(last), 'last buses hidden or misplaced');
+    eq(last.previousElementSibling, byId('timetable-list'), 'last buses below list');
+    eq(byId('now').querySelector('#last-buses'), null, 'last buses under now');
+    eq(byId('last-outbound').querySelector('.journey-times').textContent, '20:15 → 21:05', 'last outbound');
+    eq(byId('last-return').querySelector('.journey-times').textContent, '20:40 → 21:10', 'last return');
+    app.setStops('상주', '상주');
+    eq(byId('timetable-list').children.length, 0, 'stale timetable');
+    assert(!visible(last), 'stale last buses');
+  });
+
+  test('ui: timetable follows shown departure and edited time', function () {
+    noonTimetable();
+    app.setStops('나비생태공원', '내산');
+    var list = byId('timetable-list');
+    var time = byId('departure-time');
+    time.value = '08:46';
+    time.dispatchEvent(new Event('input', { bubbles: true }));
+    eq(list.children[1].firstElementChild.textContent, '▶ 다음 약 08:46 → 약 08:50', 'at shown minute');
+    assert(!list.children[1].classList.contains('past'), 'equal departure marked past');
+    time.value = '08:47';
+    time.dispatchEvent(new Event('change', { bubbles: true }));
+    assert(list.children[1].classList.contains('past'), 'shown departure has passed');
+    eq(list.children[2].firstElementChild.textContent, '▶ 다음 약 10:42 → 약 10:46', 'next estimate');
+    byId('time-now').click();
+    eq(list.children[4].firstElementChild.textContent, '▶ 다음 약 13:43 → 약 13:47', 'back to noon');
+    app.setClock(function () { return '22:30'; });
+    eq(list.querySelectorAll('.past').length, 8, 'all departures retained');
+    assert(!list.textContent.includes('▶ 다음'), 'unexpected next bus');
+    var status = byId('timetable-status');
+    assert(visible(status) && list.previousElementSibling.contains(status), 'status above timetable');
+    eq(status.textContent, '오늘 남은 버스가 없어요', 'timetable after last bus');
+  });
+
+  test('ui: timetable scrolls on open', function () {
+    var original = Element.prototype.scrollIntoView;
+    var scrolled = [];
+    Element.prototype.scrollIntoView = function () { scrolled.push(this); };
+    try {
+      app.setClock(function () { return '12:00'; });
+      app.setStops('남해공용터미널', '가천다랭이');
+      app.refresh();
+      eq(scrolled.length, 0, 'scroll while hidden');
+      app.showPage('timetable');
+      eq(scrolled[0], byId('timetable-list').querySelector('.journey:not(.past)'), 'scroll target');
+      app.refresh();
+      eq(scrolled.length, 1, 'refresh disturbed the reader');
+      app.showPage('now');
+      app.startup(pending);
+      app.showPage('timetable');
+      eq(scrolled.length, 1, 'scroll while locating');
+      app.locationFailed();
+      eq(scrolled[1], byId('timetable-list').querySelector('.journey:not(.past)'), 'saved pair after location');
+      eq(scrolled.length, 2, 'scroll once after location');
+      app.showPage('now');
+      localStorage.removeItem(fromKey);
+      app.startup(pending);
+      app.showPage('timetable');
+      app.locationFailed();
+      byId('from-stop').focus();
+      typeStop(byId('from-stop'), '남해공용터미널');
+      eq(scrolled.length, 2, 'scroll while entering a missing departure');
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
   });
 
   test('ui: location on open', function () {

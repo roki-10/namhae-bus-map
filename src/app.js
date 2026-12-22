@@ -29,6 +29,9 @@
   var timeEdited = false;
   var refreshTimer = null;
   var journeyList = document.getElementById('journey-list');
+  var timetable = document.getElementById('timetable');
+  var timetableList = document.getElementById('timetable-list');
+  var timetableScrollPending = false;
   var status = document.getElementById('result-status');
   var summary = document.getElementById('results-summary');
   var count = document.getElementById('result-count');
@@ -207,6 +210,7 @@
   function showPage(name) {
     if (!['now', 'timetable', 'map'].includes(name)) name = 'now';
     var openingMap = name === 'map' && document.getElementById('map').hidden;
+    if (name === 'timetable' && timetable.hidden) timetableScrollPending = true;
     tabs.forEach(function (tab) {
       var id = tab.getAttribute('aria-controls');
       var selected = id === name;
@@ -215,6 +219,7 @@
       document.getElementById(id).hidden = !selected;
     });
     if (openingMap) showMap();
+    if (name === 'timetable') scrollToNextBus();
   }
 
   function showHashPage() {
@@ -482,6 +487,27 @@
     document.getElementById('last-buses').hidden = false;
   }
 
+  function scrollToNextBus() {
+    // Opening #timetable can precede the first location result.
+    if (!timetableScrollPending || timetable.hidden || locatingOnOpen) return;
+    timetableScrollPending = false;
+    var next = timetableList.querySelector('.journey:not(.past)');
+    if (next) next.scrollIntoView({ block: 'center' });
+  }
+
+  function renderTimetable(from, to, baseMin) {
+    var day = engine.dayJourneys(index, from.id, to.id);
+    day.forEach(function (journey) {
+      var row = renderJourney(journey, 'li');
+      if (engine.displayDep(journey.dep).min < baseMin) row.classList.add('past');
+      timetableList.appendChild(row);
+    });
+    var next = timetableList.querySelector('.journey:not(.past)');
+    if (next) next.querySelector('.journey-times').prepend('▶ 다음 ');
+    renderLastBuses(from, to);
+    scrollToNextBus();
+  }
+
   function updateMarkers(from, to) {
     if (!hasValidMapView()) return;
     var zoom = map.getZoom();
@@ -518,7 +544,15 @@
     });
   }
 
+  function showResultStatus(message) {
+    status.textContent = message;
+    summary.textContent = message;
+    notice('timetable-status', message);
+  }
+
   function updateResults() {
+    // A delayed location result must not scroll the rider away from the planner.
+    if (!planner.hidden) timetableScrollPending = false;
     var from = resolveInput(fromInput);
     var to = resolveInput(toInput);
     var origin = from ? from.name : '출발 정류장';
@@ -528,6 +562,9 @@
     if (directions.hidden) directions.removeAttribute('href');
     else directions.href = engine.kakaoDirectionsUrl(from);
     journeyList.replaceChildren();
+    timetableList.replaceChildren();
+    document.getElementById('last-buses').hidden = true;
+    notice('timetable-status', '');
     tomorrow.replaceChildren();
     tomorrow.hidden = true;
     count.textContent = '';
@@ -538,23 +575,21 @@
     notice('selection-notice', missingLocations.length ?
       missingLocations.map(function (stop) { return stop.name; }).join('·') + ': 위치 미확인 정류장이에요. 시간표로 경로를 찾아요.' : '');
     if (!from || !to) {
-      if (!from && locatingOnOpen) status.textContent = '내 위치를 확인하고 있어요';
-      else status.textContent = !from ? '출발 정류장을 골라 주세요' : '가고 싶은 정류장을 골라 주세요';
-      summary.textContent = status.textContent;
+      if (!from && locatingOnOpen) showResultStatus('내 위치를 확인하고 있어요');
+      else showResultStatus(!from ? '출발 정류장을 골라 주세요' : '가고 싶은 정류장을 골라 주세요');
       return;
     }
     if (from.id === to.id) {
-      status.textContent = '출발과 도착이 같아요';
-      summary.textContent = status.textContent;
+      showResultStatus('출발과 도착이 같아요');
       return;
     }
     if (!/^\d{2}:\d{2}$/.test(timeInput.value)) {
-      status.textContent = '출발 시각을 골라 주세요.';
-      summary.textContent = status.textContent;
+      showResultStatus('출발 시각을 골라 주세요.');
       return;
     }
-    // Prune before applying the eight-card limit so duplicate arrivals do not consume rows.
     var baseMin = engine.toMin(timeInput.value);
+    renderTimetable(from, to, baseMin);
+    // Prune before applying the eight-card limit so duplicate arrivals do not consume rows.
     var candidates = engine.findJourneys(index, from.id, to.id, baseMin, { limit: Infinity });
     var firstDeparture;
     for (var journey of engine.pruneJourneys(index, candidates)) {
@@ -574,12 +609,11 @@
     }
     var first = engine.firstJourney(index, from.id, to.id);
     if (!first) {
-      status.textContent = '갈아타기 한 번으로 갈 수 있는 버스가 없어요';
-      summary.textContent = status.textContent;
+      showResultStatus('갈아타기 한 번으로 갈 수 있는 버스가 없어요');
       status.appendChild(element('span', 'notice', ' 남해공용터미널이나 지족을 중간 도착지로 골라 나누어 찾아보세요.'));
       return;
     }
-    status.textContent = '오늘 남은 버스가 없어요';
+    showResultStatus('오늘 남은 버스가 없어요');
     summary.textContent = status.textContent + '. 내일 첫차 ' + engine.displayDep(first.dep).text;
     tomorrow.hidden = false;
     tomorrow.appendChild(element('h2', '', '내일 첫차'));
