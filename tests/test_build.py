@@ -268,12 +268,14 @@ class PagesWorkflowTest(unittest.TestCase):
             "run: CHROME=google-chrome bash scripts/run_js_tests.sh",
             "run: CHROME=google-chrome bash scripts/run_ui_tests.sh",
             "run: REDUCED_MOTION=1 CHROME=google-chrome bash scripts/run_ui_tests.sh",
-            "if: hashFiles('scripts/run_pair_check.sh') != ''",
             "run: CHROME=google-chrome bash scripts/run_pair_check.sh",
         ):
             self.assertIn(step, steps)
             steps = steps[steps.index(step) + 1:]
         self.assertEqual(test.count("bash scripts/run_ui_tests.sh"), 2)
+        pair_steps = [step for step in test.split("\n      - ") if "bash scripts/run_pair_check.sh" in step]
+        self.assertEqual(len(pair_steps), 1)
+        self.assertNotRegex(pair_steps[0], r"(?m)^\s*if:")
 
         guard = "    if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n"
         for job, needs in ((build, "test"), (deploy, "build")):

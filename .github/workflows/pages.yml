@@ -29,7 +29,6 @@ jobs:
       - name: Test the UI with reduced motion
         run: REDUCED_MOTION=1 CHROME=google-chrome bash scripts/run_ui_tests.sh
       - name: Check stop pairs
-        if: hashFiles('scripts/run_pair_check.sh') != ''
         run: CHROME=google-chrome bash scripts/run_pair_check.sh
 
   build:

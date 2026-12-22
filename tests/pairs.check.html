@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>정류장 쌍 전수 검사</title>
+<style>#result { white-space: pre-wrap; }</style>
+</head>
+<body>
+<div id="result">NOT RUN</div>
+<script src="../src/engine.js"></script>
+<script src="../build/data.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  const E = window.NamhaeBus.engine;
+
+  function newReport() {
+    return {
+      pairs: 0, unreachable: [],
+      mismatches: {
+        overallBeforeDirect: [], lastNotLatest: [], firstNotEarliest: [],
+        dayListUnsorted: [], dayMissing: []
+      }
+    };
+  }
+
+  function departure(journey) {
+    return E.displayDep(journey.dep).min;
+  }
+
+  // Separate searches create new legs but reuse the index's visits. Even two
+  // boardings with identical times can belong to different trips.
+  function sameJourney(a, b) {
+    return a.legs.length === b.legs.length && a.legs.every((leg, i) =>
+      leg.from === b.legs[i].from && leg.to === b.legs[i].to);
+  }
+
+  function checkPair(report, pair, { all, pruned, first, last, day }) {
+    report.pairs++;
+    if (!all.length) report.unreachable.push(pair);
+
+    const issues = report.mismatches;
+    if (last.direct && (!last.overall || departure(last.overall) < departure(last.direct))) {
+      issues.overallBeforeDirect.push(pair);
+    }
+    if (all.some(j => !last.overall || departure(j) > departure(last.overall))) {
+      issues.lastNotLatest.push(pair);
+    }
+    if (all.some(j => !first || j.arr.min < first.arr.min)) {
+      issues.firstNotEarliest.push(pair);
+    }
+    if (day.some((j, i) => i > 0 && departure(j) < departure(day[i - 1]))) {
+      issues.dayListUnsorted.push(pair);
+    }
+    if (pruned.some(j => !day.some(other => sameJourney(j, other)))) {
+      issues.dayMissing.push(pair);
+    }
+  }
+
+  function selfTest() {
+    function journey(min, arrival, estimated = false) {
+      const from = { min, estimated };
+      const to = { min: arrival };
+      return { dep: from, arr: to, legs: [{ from, to }] };
+    }
+    const early = journey(481, 500, true); // Shown at 479, before 480.
+    const late = journey(480, 510);
+    const valid = {
+      all: [early, late], pruned: [early, late], first: early,
+      last: { overall: late, direct: early }, day: [{ ...early }, { ...late }]
+    };
+    function expect(expected, changes) {
+      const report = newReport();
+      checkPair(report, 'A → B', { ...valid, ...changes });
+      const actual = Object.keys(report.mismatches).filter(name => report.mismatches[name].length);
+      if (actual.join() !== expected) {
+        throw new Error('self-test expected [' + expected + '], got [' + actual + ']');
+      }
+    }
+    expect('', {});
+    expect('overallBeforeDirect', { last: { overall: late, direct: journey(490, 520) } });
+    expect('lastNotLatest', { last: { overall: early, direct: early } });
+    expect('firstNotEarliest', { first: late });
+    expect('dayListUnsorted', { day: [late, early] });
+    expect('dayMissing', { day: [early, journey(480, 510)] });
+  }
+
+  function checkAll({ timetables, stops }) {
+    const index = E.buildIndex(timetables, stops);
+    const tripsByStop = new Map(stops.map(stop => [stop.id, new Set()]));
+    for (const trip of index.trips) {
+      for (const visit of trip.visits) tripsByStop.get(visit.stop).add(trip);
+    }
+
+    const report = newReport();
+    for (const [from, departures] of tripsByStop) {
+      for (const [to, arrivals] of tripsByStop) {
+        if (from === to) continue;
+        // With at most one transfer, each leg must serve one endpoint.
+        // Keep the original trip order, visit identities and trip indices.
+        const trips = index.trips.filter(trip => departures.has(trip) || arrivals.has(trip));
+        const pairIndex = { ...index, trips };
+        const all = E.findJourneys(pairIndex, from, to, 0, { limit: Infinity, dedupe: 'boarding' });
+        checkPair(report, from + ' → ' + to, {
+          all,
+          pruned: E.pruneJourneys(pairIndex, all),
+          first: E.firstJourney(pairIndex, from, to),
+          last: E.lastJourneys(pairIndex, from, to),
+          day: E.dayJourneys(pairIndex, from, to)
+        });
+      }
+    }
+    if (!report.pairs || report.pairs !== stops.length * (stops.length - 1)) {
+      throw new Error('Incomplete stop pair coverage');
+    }
+    return report;
+  }
+
+  function formatReport({ pairs, unreachable, mismatches }) {
+    const total = Object.values(mismatches).reduce((sum, list) => sum + list.length, 0);
+    const lines = [
+      'PAIRS ' + pairs + ' CONNECTED ' + (pairs - unreachable.length) +
+        ' UNREACHABLE ' + unreachable.length + ' MISMATCH ' + total,
+      'UNREACHABLE examples: ' + (unreachable.slice(0, 10).join(', ') || 'none')
+    ];
+    if (total) {
+      for (const [name, list] of Object.entries(mismatches)) {
+        lines.push(name + ' ' + list.length + (list.length ? ' ' + list.slice(0, 3).join(', ') : ''));
+      }
+    }
+    return lines.join('\n');
+  }
+
+  const result = document.getElementById('result');
+  try {
+    selfTest();
+    result.textContent = formatReport(checkAll(window.NAMHAE_DATA));
+  } catch (error) {
+    result.textContent = 'FAIL ' + error.message;
+  }
+})();
+</script>
+</body>
+</html>

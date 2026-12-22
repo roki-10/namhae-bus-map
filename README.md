@@ -44,12 +44,24 @@ python -I -m unittest discover -s tests -p "test_*.py"
 bash scripts/run_js_tests.sh
 bash scripts/run_ui_tests.sh
 REDUCED_MOTION=1 bash scripts/run_ui_tests.sh
-if [ -f scripts/run_pair_check.sh ]; then
-  bash scripts/run_pair_check.sh
-fi
+bash scripts/run_pair_check.sh
 ```
 
-화면 검사는 360×800 프레임에서 기본 동작과 모션 줄이기 설정을 각각 확인합니다. 정류장 쌍 검사(`run_pair_check.sh`)는 스크립트가 있을 때 모든 출발지·도착지 조합을 대상으로 검색 결과와 하루 시간표를 대조합니다. `MISMATCH`가 0보다 크면 해당 조합에서 빠진 운행이나 서로 다른 시각이 있는지 확인합니다.
+화면 검사는 360×800 프레임에서 기본 동작과 모션 줄이기 설정을 각각 확인합니다.
+
+정류장 쌍 검사는 서로 다른 두 정류장 사이의 가는 길과 오는 길을 따로 셉니다. `PAIRS`는 전체 쌍 수입니다. 하루 동안 출발하는 버스를 모두 검색해 직행이나 한 번의 환승으로 갈 수 있는 쌍은 `CONNECTED`로 셉니다. 이 조건에 맞는 경로가 하나도 없으면 `UNREACHABLE`로 세고 처음 10쌍까지 예로 보여 줍니다. 이런 쌍이 있어도 검사는 통과할 수 있습니다.
+
+같은 버스가 출발 정류장에 여러 번 서면 탈 수 있는 때마다 경로를 따로 찾습니다. 이렇게 찾은 하루치 경로를 첫차·막차 안내와 하루 시간표에 대조합니다. 출발 시각은 화면에 표시하는 시각을 기준으로 합니다.
+
+| 검사 항목 | 정류장 쌍을 세는 조건 |
+| --- | --- |
+| `overallBeforeDirect` | 직행 막차가 있는데 환승까지 포함한 전체 막차가 그보다 먼저 출발하거나 표시되지 않습니다. |
+| `lastNotLatest` | 전체 막차보다 늦게 출발하는 경로가 있거나, 경로가 있는데도 전체 막차가 표시되지 않습니다. |
+| `firstNotEarliest` | 첫차보다 일찍 도착하는 경로가 있거나, 경로가 있는데도 첫차가 표시되지 않습니다. |
+| `dayListUnsorted` | 하루 시간표에서 먼저 출발하는 차가 나중에 출발하는 차보다 뒤에 나옵니다. |
+| `dayMissing` | 중복되거나 다른 경로보다 불리한 경로를 걸러 낸 뒤 남은 경로 중 하나라도 하루 시간표에서 빠졌습니다. |
+
+`MISMATCH`는 이 다섯 수의 합입니다. 한 쌍이 여러 항목에 해당하면 항목마다 한 번씩 셉니다. 합이 0보다 크면 검사가 실패하고 항목별 건수와 예시를 최대 3쌍씩 출력합니다.
 
 ## GitHub Pages 배포
 
