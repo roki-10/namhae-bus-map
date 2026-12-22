@@ -11,6 +11,7 @@
   var failureMessage = '위치를 찾지 못했어요. 직접 골라 주세요';
   var tests = [];
   var pages = ['now', 'timetable', 'map'];
+  var sizes = ['small', 'normal', 'large', 'largest'];
   var fontKey = 'namhae-bus.fontSize';
   var fromKey = 'namhae-bus.lastFrom';
   var toKey = 'namhae-bus.lastTo';
@@ -69,7 +70,7 @@
     });
   }
 
-  function clickTab(name) {
+  function clickTab(name, key) {
     return new Promise(function (resolve, reject) {
       var timer = setTimeout(function () {
         window.removeEventListener('hashchange', changed);
@@ -80,7 +81,8 @@
         resolve();
       }
       window.addEventListener('hashchange', changed, { once: true });
-      tab(name).click();
+      if (key) press(document.activeElement, key);
+      else tab(name).click();
     });
   }
 
@@ -185,7 +187,7 @@
     assert(hint.getBoundingClientRect().bottom <= summary.top, 'hint must precede summary');
     eq(message.getBoundingClientRect().left, summary.left, 'hint left edge');
     eq(close.getBoundingClientRect().left, summary.left, 'dismiss left edge');
-    assert(close.getBoundingClientRect().height >= 44, 'dismiss tap height');
+    checkTapTarget(close);
     close.click();
     eq(visible(hint), false, 'dismiss must hide hint');
     eq(localStorage.getItem(homeHintKey), '1', 'saved dismissal');
@@ -422,6 +424,10 @@
       var width = document.documentElement.scrollWidth;
       assert(width <= window.innerWidth, page + ': ' + width + ' > ' + window.innerWidth);
       assert(width <= document.documentElement.clientWidth, page + ': ' + width + ' > layout width');
+      document.querySelectorAll('#journey-list, #timetable-list, #last-buses, [role="listbox"], #recent-to, #settings')
+        .forEach(function (node) {
+          if (visible(node)) eq(node.scrollWidth, node.clientWidth, page + ' overflow in ' + node.id);
+        });
     }
     app.setStops('나비생태공원', '내산');
     var time = byId('departure-time');
@@ -433,14 +439,291 @@
     eq(byId('summary').textContent, '남해공용터미널 출발 · 상주 도착', 'stop summary');
   });
 
+  // Include pseudo-elements and SVG children. A neighbour winning a hit counts as a miss.
+  function checkTapTarget(node) {
+    node.scrollIntoView({ block: 'center', inline: 'nearest' });
+    var box = node.getBoundingClientRect();
+    var x = box.left + box.width / 2;
+    var y = box.top + box.height / 2;
+    var name = (node.id || node.textContent) + ' at ' + document.documentElement.dataset.fontSize;
+    function hit(left, top) { return node.contains(document.elementFromPoint(left, top)); }
+    function checkSpan(horizontal) {
+      var hits = 0;
+      for (var offset = -21.5; offset < 22; offset++) {
+        if (horizontal ? hit(x + offset, y) : hit(x, y + offset)) hits++;
+        else assert(Math.abs(offset) === 21.5, name + ' lost tap at offset ' + offset);
+      }
+      assert(hits >= 43, name + ' tap span ' + hits);
+    }
+    checkSpan(false);
+    if (node.matches('button')) checkSpan(true);
+    if (node.matches('a, [role="option"]')) assert(box.height >= 44, name + ' box height ' + box.height);
+    if (node.closest('.segments, #recent-to')) {
+      assert(hit(box.left + 1, y) && hit(box.right - 1, y), name + ' tap stolen near divider');
+    }
+  }
+
   test('ui: tap targets', function () {
+    localStorage.removeItem(homeHintKey);
+    app.startup({ userAgent: 'iPhone', standalone: false, geolocation: timedOut.geolocation });
     checkLayouts(function (page) {
-      document.querySelectorAll('button, a, [role="tab"], [role="option"]').forEach(function (node) {
-        if (!visible(node)) return;
-        var height = node.getBoundingClientRect().height;
-        assert(height >= 44, page + ' ' + (node.id || node.textContent) + ' height ' + height);
+      var root = page === 'settings' ? byId('settings') : byId('bus-app');
+      sizes.forEach(function (size) {
+        app.applyFontSize(size);
+        root.querySelectorAll('button, input, a, [role="option"]').forEach(function (node) {
+          if (visible(node) && !node.closest('#bus-map')) checkTapTarget(node);
+        });
       });
     });
+  });
+
+  test('ui: compact controls', function () {
+    app.applyFontSize('normal');
+    checkLayouts(function (page) {
+      var root = page === 'settings' ? byId('settings') : byId('bus-app');
+      root.querySelectorAll('button, input, .segments').forEach(function (node) {
+        if (!visible(node)) return;
+        var style = getComputedStyle(node);
+        var rect = node.getBoundingClientRect();
+        if (node.matches('.segments button')) {
+          eq(style.fontSize, '14px', 'segment text');
+          eq(style.borderTopWidth, '0px', 'segment button border');
+          return;
+        }
+        if (node.matches('.segments')) {
+          eq(style.borderTopWidth, '1px', 'segment frame');
+          assert(rect.width < node.parentElement.clientWidth - 32, 'segments fill the row');
+        }
+        if (node.matches('input')) {
+          eq(style.fontSize, '16px', 'input text');
+          eq(style.backgroundClip, 'padding-box', 'input background');
+          eq(style.borderTopWidth, '4px', 'top tap edge');
+          eq(style.borderBottomWidth, '4px', 'bottom tap edge');
+          eq(rect.height - 8, 36, node.id + ' visible height');
+        } else {
+          eq(rect.height, 36, (node.id || node.textContent) + ' visible height');
+        }
+      });
+    });
+    byId('settings').close();
+    app.applyFontSize('largest');
+    pages.forEach(function (page) {
+      var button = tab(page);
+      var range = document.createRange();
+      range.selectNodeContents(button);
+      var bounds = range.getBoundingClientRect();
+      var box = button.getBoundingClientRect();
+      assert(bounds.height <= parseFloat(getComputedStyle(button).lineHeight) &&
+        bounds.left >= box.left && bounds.right <= box.right, page + ' title does not fit on one line');
+    });
+  });
+
+  test('ui: one-line fields', function () {
+    app.setStops('남해공용터미널', '상주');
+    toggle().click();
+    var order = Array.from(byId('planner').querySelectorAll('input, button[id], a'), function (node) {
+      assert(visible(node) && node.tabIndex === 0, node.id + ' keyboard access');
+      return node.id;
+    });
+    eq(order.join(' '), 'from-stop locate-me directions to-stop swap-stops departure-time time-now', 'planner order');
+    function middle(node) {
+      var rect = node.getBoundingClientRect();
+      return rect.top + rect.height / 2;
+    }
+    sizes.forEach(function (size) {
+      app.applyFontSize(size);
+      var font = getComputedStyle(document.documentElement).fontSize;
+      [['from-stop', 'locate-me'], ['to-stop', 'swap-stops'], ['departure-time', 'time-now']].forEach(function (ids) {
+        var input = byId(ids[0]);
+        var label = input.labels[0];
+        var button = byId(ids[1]);
+        var rect = input.getBoundingClientRect();
+        eq(getComputedStyle(input).fontSize, font, input.id + ' text size');
+        assert(rect.width <= 12 * parseFloat(font) + 1, input.id + ' wider than 12em');
+        assert(Math.abs(middle(label) - middle(input)) <= 1 && Math.abs(middle(button) - middle(input)) <= 1 &&
+          label.getBoundingClientRect().right <= rect.left && rect.right <= button.getBoundingClientRect().left,
+          input.id + ' label, box and button alignment');
+      });
+      ['from', 'to'].forEach(function (side) {
+        var input = byId(side + '-stop');
+        typeStop(input, input.value);
+        var list = byId(side + '-suggest');
+        var next = byId(side === 'from' ? 'to-stop' : 'departure-time');
+        var box = list.getBoundingClientRect();
+        assert(visible(list) && box.top >= input.getBoundingClientRect().bottom &&
+          box.bottom <= next.getBoundingClientRect().top, side + ' list overlaps a field');
+        eq(box.width, byId('planner').clientWidth, side + ' suggestion width');
+        if (side === 'to') {
+          var recent = byId('recent-to').getBoundingClientRect();
+          eq(recent.width, box.width, 'recent destinations width');
+          assert(recent.top >= box.bottom && recent.bottom <= next.getBoundingClientRect().top, 'recent overlap');
+        }
+        press(input, 'Escape');
+      });
+    });
+  });
+
+  test('ui: buttons beside suggestions', function () {
+    app.setStops('남해공용터미널', '상주');
+    toggle().click();
+    function pressBeside(side, button) {
+      var input = byId(side + '-stop');
+      input.focus();
+      typeStop(input, input.value);
+      var list = byId(side + '-suggest');
+      assert(visible(list), side + ' suggestions missing');
+      button.querySelector('svg').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      assert(list.hidden, side + ' suggestions still open');
+      button.focus();
+      button.click();
+      assert(visible(byId('planner')), 'manually opened planner closed');
+    }
+    pressBeside('from', byId('locate-me'));
+    eq(byId('location-warning').textContent, failureMessage, 'location retry');
+    pressBeside('to', byId('swap-stops'));
+    eq(byId('summary').textContent, '상주 출발 · 남해공용터미널 도착', 'swap beside input');
+  });
+
+  test('ui: segment mark', async function () {
+    function checkMark(chosen) {
+      var group = chosen.parentElement;
+      var marks = group.querySelectorAll('.segment-mark');
+      eq(marks.length, 1, 'one mark per group');
+      var mark = marks[0];
+      eq(mark.getAttribute('aria-hidden'), 'true', 'decorative mark');
+      eq(getComputedStyle(mark).backgroundColor, getComputedStyle(toggle()).color, 'accent behind selection');
+      eq(group.querySelectorAll('[aria-selected="true"], [aria-pressed="true"]').length, 1, 'one choice');
+      assert(chosen.matches('[aria-selected="true"], [aria-pressed="true"]'), 'wrong choice ' + chosen.textContent);
+      eq(getComputedStyle(chosen).backgroundColor, 'rgba(0, 0, 0, 0)', 'clear button over mark');
+      var rect = chosen.getBoundingClientRect();
+      var blue = mark.getBoundingClientRect();
+      ['left', 'top', 'width', 'height'].forEach(function (side) {
+        assert(Math.abs(rect[side] - blue[side]) <= 1, chosen.textContent + ' mark ' + side);
+      });
+      checkContrast(chosen, mark);
+    }
+    var root = document.documentElement;
+    var original = root.dataset.theme;
+    try {
+      ['light', 'dark'].forEach(function (theme) {
+        root.dataset.theme = theme;
+        sizes.forEach(function (size) {
+          byId('open-settings').click();
+          var button = document.querySelector('[data-size="' + size + '"]');
+          button.click();
+          checkMark(button);
+          byId('settings').close();
+          pages.forEach(function (page) {
+            app.showPage(page);
+            checkMark(tab(page));
+            eq(tab(page).tabIndex, 0, 'selected tab is focusable');
+          });
+        });
+      });
+    } finally {
+      if (original === undefined) delete root.dataset.theme;
+      else root.dataset.theme = original;
+    }
+    app.showPage('now');
+    tab('now').focus();
+    await clickTab('timetable', 'ArrowRight');
+    eq(document.activeElement, tab('timetable'), 'arrow focus');
+    eq(tab('now').tabIndex, -1, 'old tab out of focus order');
+    checkMark(tab('timetable'));
+    await clickTab('map', 'ArrowRight');
+    eq(document.activeElement, tab('map'), 'second arrow focus');
+    eq(tab('timetable').tabIndex, -1, 'previous tab out of focus order');
+    checkPage('map');
+    checkMark(tab('map'));
+  });
+
+  test('ui: compact cards', function () {
+    app.applyFontSize('normal');
+    app.setStops('남해공용터미널', '상주');
+    var cards = currentCards();
+    var direct = Array.from(cards).find(function (card) {
+      return card.querySelectorAll('.journey-route').length === 1 && !card.querySelector('.journey-notes');
+    });
+    assert(direct && direct.getBoundingClientRect().height <= 96, 'expected a compact direct bus without notes');
+    function checkCards() {
+      var previous;
+      document.querySelectorAll('li.journey, .last-bus, #tomorrow-first').forEach(function (card) {
+        if (!visible(card)) return;
+        var box = card.getBoundingClientRect();
+        if (previous) eq(box.top - previous.bottom, 8, 'card gap');
+        previous = box;
+        eq(getComputedStyle(card).padding, '8px', 'card inset');
+        card.querySelectorAll(':scope > * + *, .journey > * + *').forEach(function (line) {
+          eq(line.getBoundingClientRect().top, line.previousElementSibling.getBoundingClientRect().bottom,
+            'extra gap before ' + line.textContent);
+        });
+        card.querySelectorAll('h2, p, .badge, .journey-notes li').forEach(function (line) {
+          var px = line.matches('.wait') ? 18 : line.matches('h2, .journey-times') ? 16 : 14;
+          eq(getComputedStyle(line).fontSize, px + 'px', line.textContent);
+        });
+      });
+    }
+    checkCards();
+    app.showPage('timetable');
+    checkCards();
+    app.showPage('now');
+    app.setClock(function () { return '22:30'; });
+    assert(visible(byId('tomorrow-first')), 'tomorrow card');
+    checkCards();
+    app.applyFontSize('small');
+    byId('tomorrow-first').querySelectorAll('h2, p, .badge').forEach(function (line) {
+      assert(parseFloat(getComputedStyle(line).fontSize) >= 14, 'small text ' + line.textContent);
+    });
+  });
+
+  test('ui: rounded corners', async function () {
+    function radius(node, px) {
+      var style = getComputedStyle(node);
+      ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'].forEach(function (corner) {
+        var expected = node.matches('input') ? '12px 16px' : px + 'px';
+        eq(style['border' + corner + 'Radius'], expected, (node.id || node.className) + ' ' + corner);
+      });
+    }
+    function checkCorners() {
+      var appBox = byId('bus-app').getBoundingClientRect();
+      var left = byId('summary').getBoundingClientRect().left;
+      document.querySelectorAll('button, input, .segments, .segment-mark, [role="option"], #map-frame, ' +
+        'li.journey, .last-bus, #tomorrow-first, dialog, .badge').forEach(function (node) {
+        if (!visible(node)) return;
+        var card = node.matches('li.journey, .last-bus, #tomorrow-first');
+        if (card || node.matches('#map-frame, [role="option"]')) {
+          var rect = node.getBoundingClientRect();
+          eq(rect.left - appBox.left, 8, 'left inset');
+          eq(appBox.right - rect.right, 8, 'right inset');
+        }
+        if (card) node.querySelectorAll('h2, p, .journey-notes li').forEach(function (line) {
+          eq(line.getBoundingClientRect().left, left, 'card text inset');
+        });
+        if (node.matches('.badge')) radius(node, 999);
+        else if (node.matches('.segments button, .segment-mark')) radius(node, 11);
+        else radius(node, card || node.matches('dialog') ? 16 : 12);
+      });
+    }
+    checkLayouts(checkCorners);
+    byId('settings').close();
+    app.showPage('now');
+    app.setClock(function () { return '22:30'; });
+    checkCorners();
+    await openMap();
+    var frame = byId('map-frame');
+    eq(getComputedStyle(frame).overflow, 'hidden', 'clip map corners');
+    // The SDK double records overlays without mounting them.
+    var label = kakao.overlays.filter(onMap)[0].options.content.querySelector('.map-label');
+    byId('bus-map').appendChild(label);
+    try { radius(label, 12); } finally { label.remove(); }
+    byId('map-full').click();
+    radius(frame, 0);
+    sizes.forEach(function (size) {
+      app.applyFontSize(size);
+      checkFullMap();
+    });
+    await waitForBack(function () { byId('map-full').click(); });
+    radius(frame, 12);
   });
 
   test('ui: no emoji in any screen', async function () {
@@ -509,7 +792,8 @@
     eq(button.textContent.trim(), '', label + ' has text');
     checkIcon(button, name);
     var rect = button.getBoundingClientRect();
-    assert(rect.width >= 44 && rect.height >= 44 && rect.width === rect.height, label + ' target size');
+    eq(rect.width, rect.height, label + ' square icon button');
+    checkTapTarget(button);
   }
 
   test('ui: icon buttons', async function () {
@@ -577,13 +861,42 @@
     eq(options[0].lastElementChild.textContent, '상주·미조선', 'first suggestion lines');
     var left = byId('summary').getBoundingClientRect().left;
     eq(options[0].firstElementChild.getBoundingClientRect().left, left, 'stop name left edge');
-    eq(options[0].lastElementChild.getBoundingClientRect().left, left, 'route names left edge');
+    eq(options[0].lastElementChild.getBoundingClientRect().left -
+      options[0].firstElementChild.getBoundingClientRect().right, 8, 'gap before route names');
     assert(list.getBoundingClientRect().top >= input.getBoundingClientRect().bottom, 'list above field');
-    assert(byId('swap-stops').getBoundingClientRect().top >= list.getBoundingClientRect().bottom,
-      'list covers next control');
+    assert(byId('departure-time').getBoundingClientRect().top >= list.getBoundingClientRect().bottom,
+      'list covers next line');
     byId('summary').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     eq(visible(list), false, 'outside press closes suggestions');
     eq(input.getAttribute('aria-expanded'), 'false', 'destination collapsed');
+  });
+
+  test('ui: compact suggestions', function () {
+    app.applyFontSize('normal');
+    toggle().click();
+    var input = byId('to-stop');
+    var list = byId('to-suggest');
+    typeStop(input, '상가');
+    var row = list.firstElementChild;
+    var name = row.firstElementChild;
+    var lines = row.lastElementChild;
+    var box = row.getBoundingClientRect();
+    eq(row.textContent, '상가 남면선', 'space between name and lines');
+    assert(box.height >= 44 && box.height <= 48, 'short suggestion height ' + box.height);
+    eq(getComputedStyle(row).padding, '8px', 'suggestion padding');
+    eq(row.nextElementSibling.getBoundingClientRect().top - box.bottom, 8, 'suggestion row gap');
+    eq(getComputedStyle(name).fontSize, '16px', 'stop name size');
+    eq(getComputedStyle(name).fontWeight, '700', 'bold stop name');
+    eq(getComputedStyle(lines).fontSize, '14px', 'line names size');
+    eq(getComputedStyle(lines).color, getComputedStyle(byId('location-warning')).color, 'muted line names');
+    app.applyFontSize('largest');
+    typeStop(input, '남해');
+    assert(list.textContent.includes('남해공용터미널'), 'missing long list of lines');
+    assert(document.documentElement.scrollWidth <= document.documentElement.clientWidth, 'page overflow');
+    list.querySelectorAll('[role="option"], strong, .muted').forEach(function (node) {
+      assert(node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 1,
+        'clipped suggestion ' + node.textContent);
+    });
   });
 
   test('ui: composing input keeps suggestions', function () {
@@ -701,7 +1014,7 @@
     currentCards().forEach(function (card) {
       var wait = card.querySelector('.wait');
       var style = getComputedStyle(wait);
-      eq(style.fontSize, '20px', 'normal wait size');
+      eq(style.fontSize, '18px', 'normal wait size');
       eq(style.whiteSpace, 'nowrap', 'wait wrapping');
       assert(wait.getBoundingClientRect().height <= parseFloat(style.lineHeight), wait.textContent);
     });
@@ -984,7 +1297,9 @@
     assert(!list.textContent.includes('다음 버스'), 'unexpected next bus');
     eq(list.querySelector('svg'), null, 'unexpected next bus icon');
     var status = byId('timetable-status');
-    assert(visible(status) && list.previousElementSibling.contains(status), 'status above timetable');
+    assert(visible(status) && visible(list) && visible(list.firstElementChild), 'status or first departure hidden');
+    assert(status.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING, 'status must precede timetable');
+    assert(status.getBoundingClientRect().bottom <= list.getBoundingClientRect().top, 'status above timetable');
     eq(status.textContent, '오늘 막차가 지났어요', 'timetable after last bus');
   });
 
@@ -1539,6 +1854,8 @@
     assert(Math.abs(rect.left) <= 1 && Math.abs(rect.top) <= 1 &&
       Math.abs(rect.width - innerWidth) <= 1 && Math.abs(rect.height - innerHeight) <= 1,
       'map does not fill the viewport');
+    eq(byId('map-frame').scrollWidth, byId('map-frame').clientWidth, 'full map horizontal scroll');
+    eq(byId('bus-map').scrollWidth, byId('bus-map').clientWidth, 'full map contents overflow');
     assert(history.state && history.state.mapFull, 'missing full-screen history entry');
     mapButton('지도 닫기');
   }
@@ -1577,15 +1894,24 @@
   test('ui: map keeps sdk link size', async function () {
     await openMap();
     var link = document.createElement('a');
-    link.href = '#';
+    link.href = 'https://map.kakao.com/';
     var logo = document.createElement('img');
     link.style.cssText = logo.style.cssText = 'float:left;width:32px;height:10px';
+    // Kakao places the scale bar first, then the logo.
+    link.style.cssText += ';position:absolute;bottom:0;left:112px';
     link.appendChild(logo);
     byId('bus-map').appendChild(link);
     try {
+      byId('map-frame').scrollIntoView({ block: 'end' });
       var height = link.getBoundingClientRect().height;
       assert(Math.abs(height - 10) <= 1, 'SDK logo link height ' + height);
-      eq(logo.getBoundingClientRect().top, link.getBoundingClientRect().top, 'logo pushed down');
+      var box = logo.getBoundingClientRect();
+      eq(box.top, link.getBoundingClientRect().top, 'logo pushed down');
+      var frame = byId('map-frame').getBoundingClientRect();
+      assert(box.left >= frame.left && box.right <= frame.right && box.top >= frame.top && box.bottom <= frame.bottom,
+        'logo outside map frame');
+      eq(box.bottom, frame.bottom, 'logo moved above scale bar');
+      assert(link.contains(document.elementFromPoint(box.left + 1, box.bottom - 1)), 'logo clipped or covered');
     } finally {
       link.remove();
     }
@@ -1863,6 +2189,7 @@
 
   test('ui: map full screen closes on back', async function () {
     window.NAMHAE_KAKAO_KEY = '';
+    app.applyFontSize('largest');
     await clickTab('map');
     checkPlaces();
     mapButton('크게 보기').click();
@@ -1884,6 +2211,7 @@
   });
 
   async function run() {
+    var failures = [];
     for (var entry of tests) {
       try {
         var keys = [fontKey, fromKey, toKey, recentKey, homeHintKey];
@@ -1916,11 +2244,13 @@
           window.NAMHAE_KAKAO_KEY = originalKey;
         }
       } catch (error) {
-        result.textContent = 'FAIL ' + entry.name + ': ' + error.message;
-        return;
+        var message = error?.message ?? String(error);
+        failures.push('FAIL ' + entry.name + ': ' + message);
       }
     }
-    result.textContent = 'PASS ' + tests.length;
+    result.textContent = failures.length
+      ? failures.join(' || ').replace(/[\r\n\u2028\u2029]+/g, ' ')
+      : 'PASS ' + tests.length;
   }
 
   run();

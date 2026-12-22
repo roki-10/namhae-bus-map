@@ -11,8 +11,9 @@
     --line: #C9D3E0; --accent-soft: #EAF2FD; --on-accent: #FFFFFF;
     --badge-light: #FFFFFF; --badge-dark: #1A2433; --badge-black: #000000;
     --gap-in: 8px; --pad: 16px; --gap-out: 24px;
+    --round: 12px; --round-card: 16px;
     --font-small: 14px; --font-normal: 16px; --font-large: 19px; --font-largest: 22px;
-    --font-title: 1.125rem; --font-wait: 1.25rem;
+    --font-title: 1.125rem;
     --font-ui: 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
     font-size: var(--font-normal);
   }
@@ -46,21 +47,21 @@
   :focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
   h1, h2 { font-size: var(--font-title); }
   ol, ul { list-style: none; }
-  :is(a, button, input):not(:where(#bus-map *)) { min-width: 0; min-height: 44px; max-width: 100%; }
   a:not(:where(#bus-map *)) {
+    min-width: 0; min-height: 44px; max-width: 100%;
     display: inline-flex; align-items: center; color: var(--accent); text-underline-offset: 0.2em;
   }
-  :is(button, input):not(:where(#bus-map *)) {
-    padding: var(--gap-in) var(--pad); font: inherit; color: var(--fg); text-align: left;
-    background: var(--surface); border: 1px solid var(--line); border-radius: var(--gap-in);
+  button:not(:where(#bus-map *)) {
+    position: relative; min-width: 0; max-width: 100%; min-height: max(36px, 1.5em + 12px); padding: 0 var(--pad);
+    font: inherit; font-weight: 700; color: var(--fg); text-align: left; word-break: keep-all; overflow-wrap: anywhere;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); cursor: pointer;
   }
-  button:not(:where(#bus-map *)) { cursor: pointer; font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; }
-  button:not(:where(#bus-map *)):enabled:is(:hover, :active) {
+  /* The 1px border plus 4px outside it make a 36px button answer a 44px tap. */
+  button:not(:where(#bus-map *))::after { content: ''; position: absolute; inset: -5px; }
+  button:not(:where(#bus-map *, .segments *)):enabled:is(:hover, :active) {
     background: var(--accent-soft); color: var(--fg); border-color: var(--accent);
   }
   button:not(:where(#bus-map *)):disabled, #locate-me[aria-disabled="true"] { color: var(--muted); cursor: wait; }
-  input:not(:where(#bus-map *)) { justify-self: stretch; caret-color: var(--accent); }
-  input:not(:where(#bus-map *))::placeholder { color: var(--muted); opacity: 1; }
   #departure-time, .time { font-variant-numeric: tabular-nums; }
   .notice, .muted, .estimated, #result-count, .journey-notes, .sources { color: var(--muted); }
 
@@ -75,70 +76,102 @@
   .with-ico { display: inline-flex; align-items: center; gap: 0.375em; }
   .ico-info { color: var(--accent); }
   /* ===== end of icons ===== */
-  .ico-button { min-width: 44px; width: 44px; height: 44px; }
 
   /* Shared outside edge for the header, controls and each journey's text. */
-  .app, .stack, .field, .journey, .journey-notes, .groups, dialog[open] {
+  .app, .stack, .groups, dialog[open] {
     display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-in);
   }
   .app, .groups, dialog[open] { gap: var(--gap-out); }
   .app { width: min(100%, 44rem); padding-block: var(--pad) var(--gap-out); }
   .inset { padding-inline: var(--pad); }
-  /* Suggestion rows supply their own inset so their text lines up with the labels. */
-  header > :not(#planner), #planner > :not(.field), .field > label, .field > input { margin-inline: var(--pad); }
+  header > :not(#planner), .field, #directions, [role="tablist"] { margin-inline: var(--pad); }
   .title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-in); }
   #home-hint button {
     justify-self: start; min-width: 44px; padding-inline: 0; border: 0;
     background: var(--bg); color: var(--accent); text-decoration: underline;
   }
   #summary { font-weight: 700; }
-  #toggle-planner, #swap-stops, #time-now, #directions { justify-self: start; }
+  #toggle-planner, #directions { justify-self: start; }
   #toggle-planner, #time-now { color: var(--accent); }
+  #time-now { min-width: max-content; }
+  .field {
+    display: grid; grid-template-columns: 2em minmax(0, 12em) auto; justify-content: start;
+    align-items: center; column-gap: var(--gap-in);
+  }
+  .field-time { grid-template-columns: 2em auto auto; }
+  .field label { font-weight: 700; white-space: nowrap; }
+  /* Transparent edges extend the tap area without reducing the input's text size. */
+  .field input {
+    width: 100%; min-width: 0; height: max(44px, 1.5em + 20px); padding: 0 var(--gap-in);
+    font: inherit; color: var(--fg); caret-color: var(--accent);
+    border: solid transparent; border-width: 4px 0; border-radius: var(--round) / calc(var(--round) + 4px);
+    background: var(--surface) padding-box; box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .field input[type="time"] { width: auto; max-width: 12em; }
+  .field input:focus-visible { outline-offset: -2px; }
+  .field input::placeholder { color: var(--muted); opacity: 1; }
   #recent-to { display: flex; flex-wrap: wrap; gap: var(--gap-in); }
-  [role="tablist"] { margin-inline: var(--pad); }
-  .field label, .direct-label { font-weight: 700; }
   [role="option"] {
-    min-height: 44px; padding: var(--pad); cursor: pointer;
+    display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--gap-in);
+    min-height: 44px; margin-inline: var(--gap-in); padding: var(--gap-in); border-radius: var(--round); cursor: pointer;
     background: var(--surface); color: var(--fg);
   }
+  [role="option"] .muted { font-size: max(0.875rem, 14px); }
   [role="option"]:hover, [role="option"][aria-selected="true"] {
     background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px;
   }
-  .segments { display: grid; grid-template-columns: 4fr 5fr 2.5fr; }
-  .segments button { border-radius: 0; padding: var(--gap-in); }
-  .segments button + button { border-left: 0; }
-  .segments button:first-child { border-radius: var(--gap-in) 0 0 var(--gap-in); }
-  .segments button:last-child { border-radius: 0 var(--gap-in) var(--gap-in) 0; }
-  .segments button[aria-selected="true"], .segments button[aria-pressed="true"] {
-    background: var(--accent); color: var(--on-accent); border-color: var(--accent);
+  .segments {
+    display: grid; justify-self: start; justify-content: start; max-width: 100%;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--round);
   }
+  .segments button {
+    grid-row: 1; min-width: 44px; min-height: max(34px, 1.5em + 10px); border: 0;
+    background: none; font-size: max(0.875rem, 14px); text-align: center; white-space: nowrap;
+    border-radius: calc(var(--round) - 1px);
+  }
+  .segments button::after { inset: -5px 0; }
+  .segments button:nth-of-type(1) { grid-column: 1; }
+  .segments button:nth-of-type(2) { grid-column: 2; }
+  .segments button:nth-of-type(3) { grid-column: 3; }
+  .segments button:nth-of-type(4) { grid-column: 4; }
+  .segments button:is([aria-selected="true"], [aria-pressed="true"]) { color: var(--on-accent); }
   .segments button:focus-visible { z-index: 1; }
+  .segment-mark { grid-row: 1; background: var(--accent); border-radius: calc(var(--round) - 1px); pointer-events: none; }
+  #font-sizes button { padding-inline: var(--gap-in); }
+
   #journey-list:empty, #timetable-list:empty, #result-count:empty { display: none; }
-  .journey, .last-bus, #tomorrow-first { padding: var(--pad); background: var(--surface); color: var(--fg); }
+  .journey, .last-bus, #tomorrow-first { display: grid; grid-template-columns: minmax(0, 1fr); }
+  /* A journey inside a last bus or tomorrow's first bus shares its parent's card. */
+  li.journey, .last-bus, #tomorrow-first {
+    margin-inline: var(--gap-in); padding: var(--gap-in); border-radius: var(--round-card);
+    background: var(--surface); color: var(--fg); font-size: max(0.875rem, 14px);
+  }
   .journey.past { color: var(--muted); }
-  .last-bus .journey, #tomorrow-first .journey { padding: 0; }
-  .journey-times { font-size: var(--font-title); font-weight: 700; }
+  .journey-times, .last-bus h2, #tomorrow-first h2 { font-size: 1rem; }
+  .journey-times, .direct-label { font-weight: 700; }
   .early-warning { color: var(--accent); font-weight: 700; }
-  .wait { font-size: var(--font-wait); font-weight: 700; white-space: nowrap; }
-  /* Leave room for the HH:MM 기준 prefix without shrinking the wait text. */
-  :root[data-font-size="largest"] .wait-at-time { font-weight: 400; }
+  .wait { font-size: var(--font-title); font-weight: 700; white-space: nowrap; }
   .badge {
-    display: inline-block; padding-inline: var(--gap-in); border-radius: var(--gap-in);
+    display: inline-block; padding-inline: var(--gap-in); border-radius: 999px;
     background: var(--route-color); color: var(--route-ink); font-weight: 700;
   }
   dialog {
     position: fixed; inset: var(--pad) auto auto 50%; transform: translateX(-50%);
-    width: min(36rem, 100% - 2 * var(--pad)); max-height: calc(100% - 2 * var(--pad));
+    width: min(36rem, 100% - 2 * var(--pad)); max-width: 100%; max-height: calc(100% - 2 * var(--pad));
     margin: 0; padding: var(--pad); overflow: auto;
-    background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--pad);
+    background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--round-card);
   }
   dialog::backdrop { background: var(--fg); opacity: 0.4; }
-  #font-sizes { grid-template-columns: 1fr 1fr 1fr 1.5fr; }
   .sources h2 { color: var(--fg); }
   .phone { user-select: text; }
 
-  #map-frame { position: relative; height: 60vh; min-height: 16rem; }
-  #map-frame.is-full { position: fixed; inset: 0; height: auto; min-height: 0; z-index: 2; }
+  #map-frame {
+    position: relative; height: 60vh; min-height: 16rem; margin-inline: var(--gap-in);
+    border-radius: var(--round); overflow: hidden;
+  }
+  #map-frame.is-full {
+    position: fixed; inset: 0; height: auto; min-height: 0; z-index: 2; margin: 0; border-radius: 0;
+  }
   html:has(#map-frame.is-full) { overflow: hidden; }
   #bus-map {
     width: 100%; height: 100%; isolation: isolate;
@@ -161,7 +194,7 @@
     width: max-content; max-width: min(48vw, 14rem); white-space: normal; text-align: left;
     background: var(--surface); color: var(--fg); border: 1px solid var(--fg);
     font: 700 1rem/1.5 var(--font-ui); padding-inline: var(--gap-in);
-    border-radius: var(--gap-in); margin-bottom: var(--gap-in);
+    border-radius: var(--round); margin-bottom: var(--gap-in);
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
@@ -183,31 +216,36 @@
     <p id="selection-notice" class="notice" role="status" hidden></p>
     <button id="toggle-planner" type="button" aria-controls="planner" aria-expanded="false">바꾸기</button>
     <form id="planner" class="stack" hidden>
-      <button id="locate-me" class="ico-button" type="button" aria-label="내 위치에서 출발"></button>
-      <div id="from-field" class="field">
-        <label for="from-stop">출발</label>
-        <input id="from-stop" role="combobox" aria-expanded="false" aria-controls="from-suggest" aria-autocomplete="list"
-          placeholder="정류장 이름" autocomplete="off" enterkeyhint="done">
+      <div id="from-field" class="stack">
+        <div class="field">
+          <label for="from-stop">출발</label>
+          <input id="from-stop" role="combobox" aria-expanded="false" aria-controls="from-suggest" aria-autocomplete="list"
+            placeholder="정류장 이름" autocomplete="off" enterkeyhint="done">
+          <button id="locate-me" class="ico-button" type="button" aria-label="내 위치에서 출발"></button>
+        </div>
         <div id="from-suggest" class="stack" role="listbox" aria-label="출발 정류장 추천" hidden></div>
       </div>
       <a id="directions" target="_blank" rel="noopener" hidden>카카오맵 길 찾기</a>
-      <div id="to-field" class="field">
-        <label for="to-stop">도착</label>
-        <input id="to-stop" role="combobox" aria-expanded="false" aria-controls="to-suggest" aria-autocomplete="list"
-          placeholder="정류장 이름" autocomplete="off" enterkeyhint="done">
+      <div id="to-field" class="stack">
+        <div class="field">
+          <label for="to-stop">도착</label>
+          <input id="to-stop" role="combobox" aria-expanded="false" aria-controls="to-suggest" aria-autocomplete="list"
+            placeholder="정류장 이름" autocomplete="off" enterkeyhint="done">
+          <button id="swap-stops" class="ico-button" type="button" aria-label="반대 방향"></button>
+        </div>
         <div id="to-suggest" class="stack" role="listbox" aria-label="도착 정류장 추천" hidden></div>
         <div id="recent-to" class="inset" role="group" aria-label="최근 도착지" hidden></div>
       </div>
-      <button id="swap-stops" class="ico-button" type="button" aria-label="반대 방향"></button>
-      <div class="field">
+      <div class="field field-time">
         <label for="departure-time">시각</label>
         <input id="departure-time" type="time" required>
+        <button id="time-now" type="button">지금</button>
       </div>
-      <button id="time-now" type="button">지금</button>
     </form>
   </header>
 
   <div class="segments" role="tablist" aria-label="버스 화면">
+    <span class="segment-mark" aria-hidden="true"></span>
     <button id="tab-now" type="button" role="tab" aria-controls="now" aria-selected="true">지금 버스</button>
     <button id="tab-timetable" type="button" role="tab" aria-controls="timetable" aria-selected="false" tabindex="-1">전체 시간표</button>
     <button id="tab-map" type="button" role="tab" aria-controls="map" aria-selected="false" tabindex="-1">지도</button>
@@ -221,8 +259,8 @@
         <span id="result-count"></span>
         <p id="result-status" hidden></p>
       </div>
-      <ol id="journey-list" class="groups"></ol>
-      <div id="tomorrow-first" class="stack" hidden></div>
+      <ol id="journey-list" class="stack"></ol>
+      <div id="tomorrow-first" hidden></div>
     </section>
   </section>
   <section id="timetable" class="groups" role="tabpanel" aria-labelledby="tab-timetable" tabindex="0" hidden>
@@ -230,10 +268,12 @@
       <h2>전체 시간표</h2>
       <p id="timetable-status" role="status" hidden></p>
     </div>
-    <ol id="timetable-list" class="groups"></ol>
-    <div id="last-buses" class="groups" hidden>
-      <section id="last-outbound" class="stack last-bus" aria-label="막차"></section>
-      <section id="last-return" class="stack last-bus" aria-label="돌아오는 막차"></section>
+    <div class="stack">
+      <ol id="timetable-list" class="stack"></ol>
+      <div id="last-buses" class="stack" hidden>
+        <section id="last-outbound" class="last-bus" aria-label="막차"></section>
+        <section id="last-return" class="last-bus" aria-label="돌아오는 막차"></section>
+      </div>
     </div>
   </section>
   <section id="map" role="tabpanel" aria-labelledby="tab-map" tabindex="0" hidden>
@@ -251,6 +291,7 @@
     <section class="stack">
       <h2 id="font-title">글자 크기</h2>
       <div id="font-sizes" class="segments" role="group" aria-labelledby="font-title">
+        <span class="segment-mark" aria-hidden="true"></span>
         <button type="button" data-size="small" aria-pressed="false">작게</button>
         <button type="button" data-size="normal" aria-pressed="true">보통</button>
         <button type="button" data-size="large" aria-pressed="false">크게</button>

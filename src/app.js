@@ -105,11 +105,17 @@
       parts.find(function (part) { return part.type === 'minute'; }).value;
   }
 
+  function placeMark(segments, column) {
+    segments.querySelector('.segment-mark').style.gridColumn = column;
+  }
+
   function displayFontSize(value) {
     if (!['small', 'normal', 'large', 'largest'].includes(value)) value = 'normal';
     document.documentElement.dataset.fontSize = value;
-    sizeButtons.forEach(function (button) {
-      button.setAttribute('aria-pressed', String(button.dataset.size === value));
+    sizeButtons.forEach(function (button, i) {
+      var selected = button.dataset.size === value;
+      button.setAttribute('aria-pressed', String(selected));
+      if (selected) placeMark(button.parentElement, i + 1);
     });
     return value;
   }
@@ -207,10 +213,11 @@
     if (!['now', 'timetable', 'map'].includes(name)) name = 'now';
     var openingMap = name === 'map' && (mapPanel.hidden || !mapSession);
     if (name === 'timetable' && timetable.hidden) timetableScrollPending = true;
-    tabs.forEach(function (tab) {
+    tabs.forEach(function (tab, i) {
       var id = tab.getAttribute('aria-controls');
       var selected = id === name;
       tab.setAttribute('aria-selected', String(selected));
+      if (selected) placeMark(tab.parentElement, i + 1);
       tab.tabIndex = selected ? 0 : -1;
       document.getElementById(id).hidden = !selected;
     });
@@ -456,7 +463,7 @@
 
   function renderJourney(journey, tag, wait) {
     var row = element(tag || 'div', 'journey');
-    if (wait) row.appendChild(element('p', timeEdited ? 'wait wait-at-time' : 'wait', wait));
+    if (wait) row.appendChild(element('p', 'wait', wait));
     var times = element('p', 'journey-times time');
     var departure = engine.displayDep(journey.dep);
     times.append(
@@ -682,12 +689,11 @@
     var list = document.getElementById(input.getAttribute('aria-controls'));
     var matches = engine.suggestStops(data.stops, input.value);
     matches.forEach(function (match, i) {
-      var option = element('div', 'stack');
+      var option = element('div');
       option.id = list.id + '-' + i;
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', 'false');
-      option.appendChild(element('strong', '', match.stop.name));
-      option.appendChild(element('span', 'muted', match.stop.lines.join('·')));
+      option.append(element('strong', '', match.stop.name), ' ', element('span', 'muted', match.stop.lines.join('·')));
       option.addEventListener('click', function () { selectStop(input, match.stop); });
       list.appendChild(option);
     });
@@ -954,6 +960,8 @@
       var name = tab.getAttribute('aria-controls');
       location.hash = name;
       showPage(name);
+      // Chrome clears focus when the hash targets a still-hidden panel.
+      tab.focus({ preventScroll: true });
     });
     tab.addEventListener('keydown', function (event) {
       var next;
