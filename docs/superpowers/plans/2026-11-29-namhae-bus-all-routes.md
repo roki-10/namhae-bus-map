@@ -26,11 +26,12 @@
 - 남은 시간 문구(정확히): `곧 출발`, `12분 남음`, `약 12분 남음`, `1시간 남음`, `1시간 5분 남음`, `16:00 기준 12분`, `16:00 기준 약 12분`, `16:00 기준 곧 출발`.
 - 거리 문구(정확히): 1 km 미만은 10 m 단위 반올림(최소 10 m) `약 150m`, 1 km 이상 10 km 미만은 `약 1.2km`, 10 km 이상은 `약 12km`. 1 km를 넘으면 경고 문구를 붙인다.
 - 글자 크기: 저장 키 `namhae-bus.fontSize`, 값 `small`(14px)·`normal`(16px)·`large`(19px)·`largest`(22px), 기본 `normal`. 저장된 값이 이 넷이 아니면(예: 예전 `larger`) `normal`로 본다. 루트 글자 크기만 바꾸고 나머지 크기는 `rem`/`em`으로 따라가게 한다. 남은 시간은 `1.25rem`, 제목은 `1.125rem`. 저장소를 쓸 수 없으면 그 방문 동안만 적용한다.
-- 화면 주소: `#now`(기본), `#timetable`, `#map`. 섹션 id가 주소와 같다(`now`, `timetable`, `map`). 지도 상자의 id는 `bus-map`. 화면은 요약 줄 아래 세그먼트 `[지금 버스 | 전체 시간표 | 지도]`로 바꾼다. 설정(⚙)은 대화상자이며 주소를 바꾸지 않는다.
+- 화면 주소: `#now`(기본), `#timetable`, `#map`. 섹션 id가 주소와 같다(`now`, `timetable`, `map`). 지도 상자의 id는 `bus-map`. 화면은 요약 줄 아래 세그먼트 `[지금 버스 | 전체 시간표 | 지도]`로 바꾼다. 설정은 대화상자이며 주소를 바꾸지 않는다.
 - 저장 키(모두 그 기기에만, 저장소 접근은 try/catch): `namhae-bus.fontSize`, `namhae-bus.lastFrom`, `namhae-bus.lastTo`(정류장 id), `namhae-bus.recentTo`(id JSON 배열, 최신순 최대 3개), `namhae-bus.homeHintDismissed`(`"1"`).
 - 위치는 앱을 열 때 한 번 확인한다(`getCurrentPosition`, `timeout` 8000ms, `maximumAge` 300000ms). 위치 값은 기기 밖으로 보내지 않는다.
 - 카카오맵 길 찾기 링크: `https://map.kakao.com/link/to/<encodeURIComponent(이름)>,<위도>,<경도>`, 새 탭(`target="_blank" rel="noopener"`).
-- 여백은 `8px`·`16px`·`24px`만 쓴다(CSS 변수 `--gap-in: 8px`, `--pad: 16px`, `--gap-out: 24px`). 한 묶음 안 8px, 묶음 사이 24px, 화면 양옆과 칸 안쪽 16px. 모든 글줄은 같은 왼쪽 세로줄에서 시작한다(가운데 정렬·들여쓰기·오른쪽 정렬 글 없음). 아이콘 버튼(⚙, ⛶, ✕)만 오른쪽 끝.
+- 여백은 `8px`·`16px`·`24px`만 쓴다(CSS 변수 `--gap-in: 8px`, `--pad: 16px`, `--gap-out: 24px`). 한 묶음 안 8px, 묶음 사이 24px, 화면 양옆과 칸 안쪽 16px. 모든 글줄은 같은 왼쪽 세로줄에서 시작한다(가운데 정렬·들여쓰기·오른쪽 정렬 글 없음). [설정], [닫기], 지도의 [크게 보기]만 오른쪽 끝.
+- 화면 글자는 설계 13절의 짧은 문구를 쓴다. 이모티콘, 기호 아이콘, 화살표는 쓰지 않는다(사용자, 2026-12-22).
 - 색: 라이트 `--bg #F5F8FC` `--surface #FFFFFF` `--fg #1A2433` `--muted #4A5668` `--line #C9D3E0` `--accent #1769E0` `--accent-soft #EAF2FD` `--on-accent #FFFFFF`, 다크 `--bg #0F1722` `--surface #182231` `--fg #E8EEF6` `--muted #A9B6C8` `--line #2E3B4E` `--accent #7DB3FF` `--accent-soft #1B2A40` `--on-accent #0F1722`. 노선 배지는 패턴 `color`.
 - 누르는 곳은 높이 44px 이상, 글자와 배경의 명암 대비는 WCAG AA 이상(흐리게 보이는 지난 버스도 `--muted`로 4.5:1 이상), 라이트·다크 모두.
 - 외부 라이브러리는 카카오맵 JavaScript SDK(`https://dapi.kakao.com/v2/maps/sdk.js`)만 쓰고, [지도] 화면을 처음 열 때만 부른다. Leaflet과 OpenStreetMap 타일은 뺀다(사용자 변경 2026-12-21). Python은 표준 라이브러리만 쓴다.
@@ -42,7 +43,7 @@
 
 1. **두 이미지에 같은 버스가 나오는 경우**: 서면선 표의 406·407번(남면선 소속)과 은점·미조선 표의 700번(지족에서 창선선 802·805번으로 이어지는 같은 차). 같은 버스가 결과에 두 번 나오면 안 된다. → Task 1 `test_no_shared_printed_times`, Task 3의 406·407 개수 테스트.
 2. **정류장 이름을 틀리게 치거나 일부·초성만 칠 때**: 한 글자 틀린 이름(`남해공용터미날`), 초성(`ㄴㅎㄱㅇㅌㅁㄴ`), 다른 이름, 띄어쓰기·가운뎃점 차이에도 비슷한 정류장이 추천돼야 하고, 아무것도 맞지 않으면 빈 목록이 아니라 "비슷한 정류장이 없어요"가 보여야 한다. → Task 7A `suggestStops typo/chosung`, `ui: no suggestion message`.
-3. **오늘 버스가 끝난 뒤(예: 22:30)**: [지금 버스]가 빈 화면이 아니라 "오늘 남은 버스가 없어요"와 내일 첫차를 보여 준다(지금 앱의 `tomorrow-first` 동작 유지). → Task 8 `ui: after last bus`.
+3. **오늘 버스가 끝난 뒤(예: 22:30)**: [지금 버스]가 빈 화면이 아니라 "오늘 막차가 지났어요"와 내일 첫차를 보여 준다(지금 앱의 `tomorrow-first` 동작 유지). → Task 8 `ui: after last bus`.
 4. **가장 큰 글자로 좁은 폰에서 볼 때**: 22px, 폭 360px에서 긴 정류장 이름과 "1시간 5분 남음"이 가로 스크롤 없이 보이고, 기본 크기(16px)에서는 남은 시간이 한 줄이어야 한다. → Task 7 `ui: no horizontal scroll at largest`, Task 8 `ui: wait text one line`.
 5. **내 위치가 남해 밖이거나 권한이 거부될 때**: 앱을 열 때 1 km 넘게 떨어진 정류장을 아무 안내 없이 출발로 정하지 않고, 거부되면 마지막 출발 정류장(없으면 펼친 입력 칸)으로 시작한다. → Task 6 `nearestStop far point`, Task 8 `ui: far location warns`, `ui: location denied falls back`.
 
@@ -703,6 +704,25 @@ def printed_span(trip):
   - 서버를 끈 뒤 다시 열어도 화면이 나온다.
 - [ ] **Step 5: 커밋** — `feat: home-screen app (manifest, icons, offline cache, iPhone hint)`
 
+### Task 9D: 짧은 글자, 아이콘 없이 (Task 9C보다 먼저 한다)
+
+**Files:**
+- Modify: `src/index.html`, `src/app.js`, `data/timetables.json`(`meta.notes`의 `text`만), `tests/ui.checks.js`, `tests/test_build.py`, `tests/test_data.py`(안내 글을 확인하는 곳만)
+
+**Interfaces:**
+- Consumes: Task 7~9B의 화면.
+- Produces: 설계 13절의 문구. 버튼 id(`open-settings`, `close-settings`, `map-full`, `swap-stops`, `locate-me`)와 공개 함수는 그대로다. 갈 수 없을 때의 도움말은 [지금 버스]와 [전체 시간표]에 모두 나온다.
+
+- [ ] **Step 1: 테스트 작성** — 지금 문구를 확인하는 테스트를 13절의 새 문구로 바꾸고 다음을 더한다.
+  - `ui: no icons in any screen`: 지금 버스, 전체 시간표, 지도(보통·크게), 펼친 칸, 설정, 막차가 지난 때, 갈 수 없는 쌍에서 화면 글자와 `aria-label`, `placeholder`에 이모티콘·기호·화살표(U+2190–U+2BFF, U+FE0F, U+1F000–U+1FAFF)가 없다.
+  - `ui: short words`: 직행 카드 `직행 · N분`, 환승 카드 두 줄, 막차 제목 `막차`·`돌아오는 막차`, 시각 줄 `HH:MM 출발 · HH:MM 도착`이 정확하다.
+  - `ui: no-route help on both screens`: 갈 수 없는 쌍에서 두 화면 모두 `남해공용터미널이나 지족까지 먼저 찾아보세요`를 보인다.
+  - 가장 큰 글자에서 360px 폭의 가로 넘침 테스트와 44px 테스트는 그대로 통과한다.
+- [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트가 실패하는지 확인한다.
+- [ ] **Step 3: 구현**
+- [ ] **Step 4: 실행** — UI `PASS`, 엔진 `PASS`, Python `OK`. 컨트롤러가 375px 폭에서 모든 화면을 눈으로 확인한다.
+- [ ] **Step 5: 커밋** — `feat(ui): short wording and word buttons instead of icons`
+
 ### Task 9C: 화면 움직임
 
 **Files:**
@@ -710,7 +730,8 @@ def printed_span(trip):
 
 **Interfaces:**
 - Consumes: Task 7의 `showPage`, Task 8의 `updateResults`·`updatePlanner`, Task 9A의 지도 전체 화면.
-- Produces: 설계 12절의 움직임. CSS `@keyframes`와 `transition`만 쓰고 `opacity`와 `transform`(버튼은 색)만 움직인다.
+- Produces: 설계 12절의 움직임. CSS `@keyframes`와 `transition`만 쓰고 `opacity`, `transform`, `scale`, 색만 움직인다.
+  - 버튼 움직임도 12절의 표를 따른다. 누르는 동안의 모양은 `:active`로 만든다(아이폰 사파리는 `touchstart` 듣는 곳이 있어야 `:active`를 적용한다). `:hover` 색은 `@media (hover: hover)` 안에 둔다.
   - 지도 화면과 지도 전체 화면은 `opacity`만 움직인다. 지도 크기 계산(`relayout`)이 어긋나지 않게 하기 위해서다.
   - 카드 목록은 출발·도착·시각이 바뀌어 다시 그릴 때만 `enter` 클래스를 받는다. 1분 갱신과 앱 시작 때는 받지 않는다.
   - `hidden`, `aria-*`, 초점은 지금처럼 바로 바뀐다. 움직임이 끝나기를 기다리는 코드를 두지 않는다.
@@ -720,6 +741,9 @@ def printed_span(trip):
   - `ui: cards enter on a new trip`: `setStops`로 경로를 바꾸면 앞의 4장이 움직이고, 다섯째 장은 움직이지 않으며, 가장 늦은 `endTime`이 320ms 이하다.
   - `ui: minute refresh does not animate`: 시계를 1분 옮기고 `refresh()`를 부르면 카드의 움직임이 0개다.
   - `ui: startup does not animate`: 저장된 출발·도착으로 `startup`하면 카드의 움직임이 0개다.
+  - `ui: every button has a press motion`: 모든 화면의 `button`, `a`, `[role="option"]`(지도 SDK 안은 빼고)에 `scale` 전환이 있고 0.2초를 넘지 않는다. 각 요소에 맞는 `:active` 규칙이 `scale`을 바꾼다.
+  - `ui: swap moves both fields`: [반대 방향]을 누르면 두 칸이 서로 반대쪽으로 움직이고 값은 바로 바뀐다.
+  - `ui: changed field is marked`: [지금], 최근 도착지, 누른 [내 위치에서 출발]이 바꾼 칸만 물든다. 앱을 열 때 위치로 채운 칸은 물들지 않는다.
   - `ui: screens and planner animate on open only`: 세그먼트로 연 화면, [바꾸기]로 연 칸, 연 설정 창에 움직임이 있다. 닫으면 같은 순간에 `hidden`(설정은 `open === false`)이다.
 - [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트가 실패하는지 확인한다.
 - [ ] **Step 3: 구현**
