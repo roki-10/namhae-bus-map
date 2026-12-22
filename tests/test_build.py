@@ -41,7 +41,7 @@ class PageParser(HTMLParser):
             if "src" in attrs:
                 self.scripts.append(attrs["src"])
         if tag == "link" and "stylesheet" in attrs.get("rel", "").split():
-            self.stylesheets.append(attrs.get("href", ""))
+            self.stylesheets.append(attrs)
 
 
 class SingleFileBuildTest(unittest.TestCase):
@@ -67,16 +67,35 @@ class SingleFileBuildTest(unittest.TestCase):
         self.assertEqual(self.page.script_count, 4)
 
     def test_external_resources(self):
-        self.assertEqual(self.page.scripts, [], "The map SDK must load only on demand")
-        self.assertTrue(self.page.stylesheets)
-        for url in self.page.stylesheets:
-            self.assertEqual(urlsplit(url).scheme, "https")
-            self.assertEqual(urlsplit(url).netloc, "fonts.googleapis.com")
+        site = PageParser()
+        site.feed(BUILDER.build_site(ROOT, self.folder / "site" / "index.html"))
+        self.assertEqual(site.stylesheets, self.page.stylesheets)
+        for page in (self.page, site):
+            self.assertEqual(page.scripts, [], "The map SDK must load only on demand")
+            self.assertTrue(page.stylesheets)
+            for link in page.stylesheets:
+                url = urlsplit(link["href"])
+                self.assertEqual(url.scheme, "https")
+                self.assertEqual(url.netloc, "fonts.googleapis.com")
+                self.assertEqual(link.get("media"), "print")
+                self.assertEqual(link.get("onload"), "this.media='all'")
         self.assertNotIn('<img', self.output.lower())
         checks = PageParser()
         checks.feed(BUILDER.build_ui_test(ROOT, self.folder / "ui.html"))
         self.assertEqual(checks.scripts, [])
         self.assertEqual(checks.stylesheets, [])
+
+    def test_worker_source_only_in_ui_test(self):
+        site = BUILDER.build_site(ROOT, self.folder / "site" / "index.html")
+        ui = BUILDER.build_ui_test(ROOT, self.folder / "ui.html")
+        worker = (self.folder / "sw.js").read_text(encoding="utf-8")
+        prefix = "window.NAMHAE_WORKER_SOURCE = "
+        self.assertEqual(ui.count(prefix), 1)
+        source, _ = json.JSONDecoder().raw_decode(ui.split(prefix, 1)[1])
+        self.assertEqual(source, worker)
+        for output in (site, self.output):
+            self.assertNotIn("NAMHAE_WORKER_SOURCE", output)
+            self.assertNotIn(json.dumps(worker), output)
 
     def test_utf8_lf_and_stable_control_ids(self):
         raw = self.output_path.read_bytes()

@@ -248,10 +248,14 @@
     return /iPhone|iPad|iPod/.test(userAgent) && !standalone && !dismissed;
   }
 
-  async function registerServiceWorker() {
+  function hasSiteManifest() {
     // The Artifact fragment can also be hosted on HTTPS, but has no site manifest.
-    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') &&
-        document.querySelector('head link[rel="manifest"][href="manifest.webmanifest"]')) {
+    return !!document.querySelector('head link[rel="manifest"][href="manifest.webmanifest"]');
+  }
+
+  async function registerServiceWorker() {
+    if (hasSiteManifest() && 'serviceWorker' in navigator &&
+        (location.protocol === 'https:' || location.hostname === 'localhost')) {
       try {
         await navigator.serviceWorker.register('sw.js');
       } catch (error) {
@@ -265,7 +269,7 @@
     // A reload restores the history entry, but the new document starts in the small view.
     if (history.state && history.state.mapFull) history.replaceState(null, '');
     displayFontSize(readStored(fontKey));
-    homeHint.hidden = !homeHintNeeded({
+    homeHint.hidden = !hasSiteManifest() || !homeHintNeeded({
       userAgent: options.userAgent ?? navigator.userAgent,
       standalone: options.standalone ?? (navigator.standalone === true ||
         window.matchMedia('(display-mode: standalone)').matches),
@@ -734,9 +738,7 @@
     session.layers = [];
   }
 
-  function setKakaoLoader(fn) {
-    var previous = kakaoLoader;
-    kakaoLoader = fn;
+  function resetMap() {
     if (mapSession) {
       clearTimeout(mapSession.timer);
       clearLayers(mapSession);
@@ -745,6 +747,12 @@
     mapBox.classList.remove('map-fallback');
     mapBox.removeAttribute('style');
     mapBox.replaceChildren();
+  }
+
+  function setKakaoLoader(fn) {
+    var previous = kakaoLoader;
+    kakaoLoader = fn;
+    resetMap();
     return previous;
   }
 
@@ -770,15 +778,18 @@
   }
 
   function showMap() {
+    var key = window.NAMHAE_KAKAO_KEY;
+    var canLoad = key && navigator.onLine !== false;
+    // showPage calls this on entry. A refresh must leave the visible place list alone.
+    if (mapSession && mapSession.failed && canLoad) resetMap();
     if (mapSession) {
       drawMap(true);
       return;
     }
     var session = { layers: [] };
     mapSession = session;
-    var key = window.NAMHAE_KAKAO_KEY;
     function failed(error) { mapUnavailable(session, error || new Error('Kakao Maps SDK unavailable')); }
-    if (!key || navigator.onLine === false) {
+    if (!canLoad) {
       mapUnavailable(session);
       return;
     }

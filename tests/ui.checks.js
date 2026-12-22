@@ -158,6 +158,16 @@
     eq(app.homeHintNeeded({ userAgent: 'Android', standalone: false, dismissed: false }), false, 'Android');
     eq(app.homeHintNeeded({ userAgent: 'iPhone', standalone: true, dismissed: false }), false, 'installed');
     eq(app.homeHintNeeded({ userAgent: 'iPhone', standalone: false, dismissed: true }), false, 'dismissed');
+    var manifest = document.querySelector('head link[rel="manifest"]');
+    var next = manifest.nextSibling;
+    localStorage.removeItem(homeHintKey);
+    manifest.remove();
+    try {
+      app.startup({ userAgent: 'iPhone', standalone: false, geolocation: timedOut.geolocation });
+      eq(byId('home-hint').hidden, true, 'hint in an Artifact fragment');
+    } finally {
+      document.head.insertBefore(manifest, next);
+    }
   });
 
   test('ui: home hint dismiss', function () {
@@ -180,6 +190,159 @@
     eq(localStorage.getItem(homeHintKey), '1', 'saved dismissal');
     app.startup(options);
     eq(visible(hint), false, 'dismissal must survive startup');
+  });
+
+  // Run the built worker in isolation. Only the worker sees the simulated clock.
+  function fakeWorker(fetch) {
+    var scope = 'https://example.test/namhae-bus-map/';
+    var handlers = {};
+    var timers = new Map();
+    var now = 0;
+    var worker = { index: scope + 'index.html', entries: new Map(), writes: [], deleted: [], claimed: false };
+    function key(request) {
+      return new URL(typeof request === 'string' ? request : request.url, scope).href;
+    }
+    var cache = {
+      match: async function (request) { return worker.entries.get(key(request)); },
+      put: async function (request, response) {
+        worker.writes.push(key(request));
+        worker.entries.set(key(request), response);
+      }
+    };
+    var current = window.NAMHAE_WORKER_SOURCE.match(/namhae-bus-[0-9a-f]{12}/)[0];
+    var caches = {
+      open: async function (name) { eq(name, current, 'current cache'); return cache; },
+      keys: async function () { return [current, 'namhae-bus-old', 'other', 'x-namhae-bus-', 'namhae-bus-older']; },
+      delete: async function (name) { worker.deleted.push(name); }
+    };
+    var clients = { claim: async function () { worker.claimed = true; } };
+    var self = {
+      location: new URL('sw.js', scope), registration: { scope: scope }, clients: clients,
+      addEventListener: function (name, handler) { handlers[name] = handler; }
+    };
+    function schedule(fn, delay) { timers.set(fn, now + delay); return fn; }
+    function cancel(fn) { timers.delete(fn); }
+    worker.advance = async function (ms) {
+      // Drain promise jobs before moving the clock and after firing due callbacks.
+      await new Promise(function (resolve) { setTimeout(resolve, 0); });
+      now += ms;
+      timers.forEach(function (due, fn) {
+        if (due <= now) { timers.delete(fn); fn(); }
+      });
+      await new Promise(function (resolve) { setTimeout(resolve, 0); });
+    };
+    var runWorker = new Function('self', 'caches', 'fetch', 'clients', 'setTimeout', 'clearTimeout',
+      window.NAMHAE_WORKER_SOURCE);
+    runWorker(self, caches, fetch, clients, schedule, cancel);
+    function dispatch(name, request) {
+      var work = [];
+      var event = {
+        request: request,
+        waitUntil: function (promise) { work.push(promise); },
+        done: function () { return Promise.all(work); },
+        respondWith: function (promise) {
+          event.response = Promise.resolve(promise).then(function (answer) {
+            event.answer = answer;
+            return answer;
+          });
+        }
+      };
+      handlers[name](event);
+      return event;
+    }
+    worker.load = function (path, mode, method) {
+      return dispatch('fetch', { url: key(path), mode: mode || 'navigate', method: method || 'GET' });
+    };
+    worker.activate = function () { return dispatch('activate').done(); };
+    return worker;
+  }
+
+  function freshResponse(request) {
+    return { ok: true, url: request.url, clone: function () { return this; } };
+  }
+
+  test('ui: worker answers from the phone on a weak signal', async function () {
+    var succeed, fail;
+    var worker = fakeWorker(function () {
+      return new Promise(function (resolve, reject) { succeed = resolve; fail = reject; });
+    });
+    var saved = { ok: true };
+    worker.entries.set(worker.index, saved);
+    var stalled = worker.load('./');
+    await worker.advance(2999);
+    eq(stalled.answer, undefined, 'answered before 3 seconds');
+    await worker.advance(1);
+    eq(stalled.answer, saved, 'no saved page at 3 seconds');
+    var finished = false;
+    var background = stalled.done().then(function () { finished = true; });
+    await worker.advance(0);
+    eq(finished, false, 'network no longer held by waitUntil');
+    var fresh = freshResponse(stalled.request);
+    succeed(fresh);
+    await background;
+    eq(worker.entries.get(worker.index), fresh, 'late response did not refresh the page');
+
+    var lateError = worker.load('./index.html');
+    await worker.advance(3000);
+    eq(lateError.answer, fresh, 'saved page before late error');
+    fail(new Error('late failure'));
+    await lateError.done();
+    var offline = worker.load('./');
+    fail(new Error('offline'));
+    await worker.advance(0);
+    eq(offline.answer, fresh, 'fast failure waited for timeout');
+    var unavailable = worker.load('./');
+    succeed({ ok: false, status: 503 });
+    await worker.advance(0);
+    eq(unavailable.answer, fresh, 'HTTP error waited for timeout');
+
+    worker.entries.clear();
+    var first = worker.load('./');
+    await worker.advance(6000);
+    eq(first.answer, undefined, 'gave up without a saved page');
+    succeed(fresh);
+    eq(await first.response, fresh, 'lost first online response');
+    await first.done();
+  });
+
+  test('ui: worker leaves other origins and posts alone', function () {
+    var calls = 0;
+    var worker = fakeWorker(function () { calls++; });
+    ['https://dapi.kakao.com/v2/maps/sdk.js', 'https://t1.daumcdn.net/tile',
+      'https://fonts.googleapis.com/css2'].forEach(function (url) {
+      eq(worker.load(url, 'no-cors').response, undefined, 'intercepted ' + url);
+    });
+    eq(worker.load('./', 'same-origin', 'POST').response, undefined, 'intercepted POST');
+    eq(calls, 0, 'unexpected network call');
+  });
+
+  test('ui: worker keeps one page copy', async function () {
+    var redirect = { type: 'opaqueredirect', ok: false };
+    var worker = fakeWorker(async function (request) {
+      return request.url.endsWith('?redirect') ? redirect : freshResponse(request);
+    });
+    for (var path of ['./?a=1', './?a=2', './index.html?a=3']) {
+      var page = worker.load(path);
+      eq((await page.response).url, page.request.url, 'network URL');
+      await page.done();
+      eq(worker.entries.size, 1, 'extra page copy');
+      eq(worker.entries.get(worker.index).url, page.request.url, 'wrong page key');
+    }
+    var moved = worker.load('./?redirect');
+    eq(await moved.response, redirect, 'redirect hidden by saved page');
+    await moved.done();
+    eq(worker.writes.length, 3, 'redirect cached');
+    var asset = worker.load('./icon-192.png?v=2', 'same-origin');
+    await asset.response;
+    await asset.done();
+    assert(worker.entries.has(asset.request.url), 'asset lost its query');
+  });
+
+  test('ui: worker drops old caches', async function () {
+    var worker = fakeWorker();
+    await worker.activate();
+    eq(worker.deleted.sort().join(','), 'namhae-bus-old,namhae-bus-older', 'deleted caches');
+    eq(worker.claimed, true, 'clients not claimed');
   });
 
   test('ui: no horizontal scroll at largest', function () {
@@ -1311,6 +1474,46 @@
     assert(errors.length === 3 && errors[2].includes(unavailable), 'map drawing error lost');
   }));
 
+  test('ui: map retries after a failure', withMapErrors(async function (errors) {
+    var calls = 0;
+    app.setKakaoLoader(function (url) {
+      calls++;
+      if (calls === 1) return Promise.reject(new Error('first load failed'));
+      return kakao.load(url);
+    });
+    await openMap();
+    checkPlaces();
+    eq(errors.length, 1, 'first rejection');
+    var list = byId('bus-map').querySelector('ul');
+    app.refresh();
+    await openMap();
+    eq(calls, 1, 'retried while the list was visible');
+    eq(byId('bus-map').querySelector('ul'), list, 'replaced the visible list');
+    app.showPage('now');
+    await openMap();
+    eq(calls, 2, 'no retry on re-entry');
+    eq(kakao.maps.length, 1, 'retry did not draw the map');
+    eq(byId('bus-map').querySelector('ul'), null, 'list left on the map');
+    assert(!byId('bus-map').classList.contains('map-fallback'), 'fallback layout left on the map');
+
+    app.showPage('now');
+    app.setKakaoLoader(kakao.load);
+    navigator.onLine = false;
+    app.showPage('map');
+    checkPlaces();
+    eq(kakao.urls.length, 1, 'offline SDK request');
+    navigator.onLine = true;
+    app.refresh();
+    await openMap();
+    checkPlaces();
+    eq(kakao.urls.length, 1, 'online again while still reading places');
+    app.showPage('timetable');
+    await openMap();
+    eq(kakao.urls.length, 2, 'next online entry did not load');
+    eq(kakao.maps.length, 2, 'next online entry did not draw');
+    eq(errors.length, 1, 'unexpected error during retry');
+  }));
+
   test('ui: map loader reset discards pending work', async function () {
     var finish;
     app.setKakaoLoader(function () {
@@ -1340,11 +1543,16 @@
     checkPlaces();
     assert(errors.length === 1 && /time.?out|timed out/i.test(errors[0].join(' ')), 'missing SDK timeout error');
     finish(kakao.sdk);
-    app.showPage('now');
     await openMap();
-    eq(loads, 1, 'retried after timeout');
+    eq(loads, 1, 'retried without leaving the list');
     eq(kakao.maps.length, 0, 'late map after timeout');
     checkPlaces();
+    app.showPage('now');
+    await openMap();
+    eq(loads, 2, 'no fresh load after leaving the timed-out map');
+    finish(kakao.sdk);
+    await openMap();
+    eq(kakao.maps.length, 1, 'fresh map after timeout');
   }));
 
   test('ui: map full screen opens and closes', async function () {
@@ -1432,10 +1640,14 @@
         kakao = fakeKakao();
         var previousLoader = app.setKakaoLoader(kakao.load);
         window.NAMHAE_KAKAO_KEY = 'test-key';
+        var originalOnline = Object.getOwnPropertyDescriptor(navigator, 'onLine');
+        Object.defineProperty(navigator, 'onLine', { configurable: true, writable: true, value: true });
         try {
           var previousClock = app.setClock(function () { return '08:00'; });
           await entry.fn();
         } finally {
+          if (originalOnline) Object.defineProperty(navigator, 'onLine', originalOnline);
+          else delete navigator.onLine;
           if (byId('settings').open) byId('settings').close();
           if (location.href !== originalUrl || history.state) history.replaceState(null, '', originalUrl);
           keys.forEach(function (key, i) {

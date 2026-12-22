@@ -122,8 +122,10 @@ def build_ui_test(repo_root, out_path) -> str:
     """Run the UI checks after the app has started in the standalone page."""
     site = build_site(repo_root, out_path)
     # The checks use a local map double and must also work without a font request.
-    site = re.sub(r'<link href="https://fonts\.googleapis\.com/[^"]+" rel="stylesheet">\n', "", site)
+    site = re.sub(r'<link href="https://fonts\.googleapis\.com/[^"]+" rel="stylesheet"[^>]*>\n', "", site)
+    worker = Path(out_path).with_name("sw.js").read_text(encoding="utf-8")
     checks = (Path(repo_root) / "tests" / "ui.checks.js").read_text(encoding="utf-8")
+    checks = "window.NAMHAE_WORKER_SOURCE = " + json.dumps(worker) + ";\n" + checks
     script = "<script>\n" + checks.replace("</", "<\\/") + "</script>\n"
     output = site.replace("</body>", script + "</body>")
     Path(out_path).write_text(output, encoding="utf-8", newline="\n")

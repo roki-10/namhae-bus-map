@@ -1,6 +1,7 @@
 'use strict';
 
 const CACHE_NAME = 'namhae-bus-__CACHE_VERSION__';
+const NETWORK_WAIT_MS = 3000;
 const APP_FILES = [
   './', './index.html', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png'
@@ -21,36 +22,42 @@ async function activate() {
   await self.clients.claim();
 }
 
-async function networkFirst(event) {
+function cacheKey(request, url) {
+  if (request.mode === 'navigate') {
+    const root = new URL(self.registration.scope).pathname;
+    if (url.pathname === root || url.pathname === root + 'index.html') return './index.html';
+  }
+  return request;
+}
+
+async function networkFirst(event, url) {
   const request = event.request;
-  let response;
-  try {
-    response = await fetch(request);
-  } catch {
-    // Offline. Look up this request in the current build's cache below.
-  }
-  if (response && response.ok) {
-    if (response.url && new URL(response.url).origin === self.location.origin) {
-      const copy = response.clone();
-      // A failed cache write must still let the rider use the online response.
-      const update = caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
-      event.waitUntil(update.catch(() => {}));
-    }
-    return response;
-  }
-  const cache = await caches.open(CACHE_NAME);
-  const cached = await cache.match(request);
-  if (cached) return cached;
-  if (!response && request.mode === 'navigate') {
-    return await cache.match('./index.html') || Response.error();
-  }
-  return response || Response.error();
+  const key = cacheKey(request, url);
+  const cache = caches.open(CACHE_NAME);
+  const saved = cache.then(store => store.match(key)).catch(() => null);
+  const network = fetch(request).catch(() => null);
+
+  // Keep the fetch and cache write alive even if the saved page wins the race.
+  event.waitUntil(network.then(response => {
+    if (!response || !response.ok || !response.url || new URL(response.url).origin !== self.location.origin) return;
+    const copy = response.clone();
+    return cache.then(store => store.put(key, copy));
+  }).catch(() => {}));
+
+  let timer;
+  const deadline = new Promise(resolve => { timer = setTimeout(resolve, NETWORK_WAIT_MS); });
+  const response = await Promise.race([network, deadline]);
+  clearTimeout(timer);
+  if (response && (response.ok || response.type === 'opaqueredirect')) return response;
+  // A deadline only limits the wait when the phone already has a copy.
+  return await saved || await network || Response.error();
 }
 
 self.addEventListener('install', event => event.waitUntil(install()));
 self.addEventListener('activate', event => event.waitUntil(activate()));
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
-  event.respondWith(networkFirst(event));
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  event.respondWith(networkFirst(event, url));
 });
