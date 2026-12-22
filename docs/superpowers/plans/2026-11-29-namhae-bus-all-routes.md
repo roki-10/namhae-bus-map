@@ -703,6 +703,29 @@ def printed_span(trip):
   - 서버를 끈 뒤 다시 열어도 화면이 나온다.
 - [ ] **Step 5: 커밋** — `feat: home-screen app (manifest, icons, offline cache, iPhone hint)`
 
+### Task 9C: 화면 움직임
+
+**Files:**
+- Modify: `src/index.html`, `src/app.js`, `scripts/run_ui_tests.sh`, `tests/ui.checks.js`
+
+**Interfaces:**
+- Consumes: Task 7의 `showPage`, Task 8의 `updateResults`·`updatePlanner`, Task 9A의 지도 전체 화면.
+- Produces: 설계 12절의 움직임. CSS `@keyframes`와 `transition`만 쓰고 `opacity`와 `transform`(버튼은 색)만 움직인다.
+  - 지도 화면과 지도 전체 화면은 `opacity`만 움직인다. 지도 크기 계산(`relayout`)이 어긋나지 않게 하기 위해서다.
+  - 카드 목록은 출발·도착·시각이 바뀌어 다시 그릴 때만 `enter` 클래스를 받는다. 1분 갱신과 앱 시작 때는 받지 않는다.
+  - `hidden`, `aria-*`, 초점은 지금처럼 바로 바뀐다. 움직임이 끝나기를 기다리는 코드를 두지 않는다.
+  - `run_ui_tests.sh`는 `REDUCED_MOTION=1`이면 Chrome에 `--force-prefers-reduced-motion`을 넘긴다.
+
+- [ ] **Step 1: 테스트 작성** — `tests/ui.checks.js`. 움직임은 `getAnimations()`로 확인하고, `matchMedia('(prefers-reduced-motion: reduce)').matches`면 모든 기대값이 0개다.
+  - `ui: cards enter on a new trip`: `setStops`로 경로를 바꾸면 앞의 4장이 움직이고, 다섯째 장은 움직이지 않으며, 가장 늦은 `endTime`이 320ms 이하다.
+  - `ui: minute refresh does not animate`: 시계를 1분 옮기고 `refresh()`를 부르면 카드의 움직임이 0개다.
+  - `ui: startup does not animate`: 저장된 출발·도착으로 `startup`하면 카드의 움직임이 0개다.
+  - `ui: screens and planner animate on open only`: 세그먼트로 연 화면, [바꾸기]로 연 칸, 연 설정 창에 움직임이 있다. 닫으면 같은 순간에 `hidden`(설정은 `open === false`)이다.
+- [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트가 실패하는지 확인한다.
+- [ ] **Step 3: 구현**
+- [ ] **Step 4: 실행** — UI `PASS`가 보통 실행과 `REDUCED_MOTION=1` 실행에서 모두 나온다. 엔진 `PASS`, Python `OK`. 컨트롤러가 브라우저에서 375px 폭으로 세 화면, [바꾸기], 지도 전체 화면을 눌러 본다.
+- [ ] **Step 5: 커밋** — `feat(ui): short screen motion that respects reduced motion`
+
 ### Task 10: Pages 자동 배포
 
 **Files:**
