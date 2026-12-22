@@ -11,6 +11,8 @@
   :root {
     --surface: #FFFFFF; --fg: #1A2433; --accent: #1769E0; --bg: #F5F8FC; --muted: #4A5668;
     --line: #C9D3E0; --accent-soft: #EAF2FD; --on-accent: #FFFFFF;
+    /* Corners: Task 9D copies these two tokens. Badges are pills (999px). */
+    --round: 12px; --round-card: 16px;
     --font-ui: 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
     color-scheme: light;
   }
@@ -33,7 +35,7 @@
   ul { list-style: none; }
   button {
     min-height: 44px; padding: 8px 16px; font: inherit; font-weight: 700; color: var(--fg);
-    background: var(--surface); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); cursor: pointer;
   }
   button:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
 
@@ -58,9 +60,10 @@
   /* ===== segments: Task 9C copies this block =====
      One blue mark lies under the buttons in the chosen column. It is a grid item, so its
      resting place is right at every width and font size; only the slide needs measuring. */
-  .segments { display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+  .segments { display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); }
   .segments button {
     grid-row: 1; position: relative; padding: 8px; background: none; border-color: transparent;
+    border-radius: calc(var(--round) - 1px);
     transition: scale 0.2s ease-out, background-color 0.2s ease-out, color 0.2s ease-out;
   }
   .segments button:nth-of-type(1) { grid-column: 1; }
@@ -69,7 +72,7 @@
   .segments button:nth-of-type(4) { grid-column: 4; }
   .segments button:active { background: var(--accent-soft); }
   .segments button:is([aria-selected="true"], [aria-pressed="true"]) { background: none; color: var(--on-accent); }
-  .segment-mark { grid-row: 1; background: var(--accent); border-radius: 7px; transform-origin: 0 50%; transition: background-color 0.2s ease-out; }
+  .segment-mark { grid-row: 1; background: var(--accent); border-radius: calc(var(--round) - 1px); transform-origin: 0 50%; transition: background-color 0.2s ease-out; }
   .segments:has(button:is([aria-selected="true"], [aria-pressed="true"]):active) .segment-mark { background: color-mix(in srgb, var(--accent) 80%, var(--fg)); }
   .segment-mark.slide { animation: segment-slide 0.28s cubic-bezier(0.3, 0.8, 0.3, 1); }
   @keyframes segment-slide { from { transform: translateX(var(--from-x)) scaleX(var(--from-scale)); } }
@@ -122,17 +125,18 @@
   @keyframes ico-shadow { 50% { transform: scaleX(0.5); } }
   /* ===== end of icon motion ===== */
 
-  .screen { display: grid; gap: 16px; padding: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 16px; position: relative; }
+  .screen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 16px; background: var(--bg); border: 1px solid var(--line); border-radius: 24px; position: relative; }
+  /* Text keeps one left edge at 16px: controls stand at 16px, a card at 8px with 8px inside. */
+  .screen > :not(.page, .sheet) { margin-inline: 16px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .screen > button { justify-self: start; }
   .field { display: grid; gap: 4px; font-weight: 700; }
-  .field-row span { display: block; padding: 8px 16px; min-height: 44px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; font-weight: 400; }
-  .card { display: grid; gap: 8px; padding: 16px; background: var(--surface); }
+  .field-row span { display: block; padding: 8px 16px; min-height: 44px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--round); font-weight: 400; }
+  .card { display: grid; gap: 8px; margin-inline: 8px; padding: 16px 8px; background: var(--surface); border-radius: var(--round-card); }
   .card strong { font-size: 1.125rem; font-variant-numeric: tabular-nums; }
-  .badge { display: inline-block; padding-inline: 8px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 700; }
-  .map { height: 8rem; background: var(--accent-soft); border: 1px solid var(--line); position: relative; display: grid; place-items: center; color: var(--muted); }
+  .badge { display: inline-block; padding-inline: 8px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+  .map { height: 8rem; margin-inline: 8px; background: var(--accent-soft); border-radius: var(--round); overflow: hidden; position: relative; display: grid; place-items: center; color: var(--muted); }
   .map button { position: absolute; top: 8px; right: 8px; color: var(--fg); }
-  .sheet { position: absolute; inset: 8px 8px auto; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; display: grid; gap: 8px; z-index: 1; }
+  .sheet { position: absolute; inset: 8px 8px auto; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--round-card); display: grid; gap: 8px; z-index: 1; }
   .pages { grid-template-columns: 4fr 5fr 2.5fr; }
   .sizes { grid-template-columns: 1fr 1fr 1fr 1.5fr; }
   .page { display: grid; gap: 16px; }

@@ -711,11 +711,12 @@ def printed_span(trip):
 
 **Interfaces:**
 - Consumes: Task 7~9B의 화면.
-- Produces: 설계 13절의 문구와 아이콘 8개(움직임은 Task 9C). 아이콘은 `src/index.html`의 `<template id="ico-…">`에 있고 `app.js`의 `icon(name)`이 복사본을 준다. 내 위치 버튼은 출발 칸 옆, 반대 방향 버튼은 도착 칸 옆에 놓인다. 버튼 id(`open-settings`, `close-settings`, `map-full`, `swap-stops`, `locate-me`)와 공개 함수는 그대로다. 갈 수 없을 때의 도움말은 [지금 버스]와 [전체 시간표]에 모두 나온다.
+- Produces: 설계 13절의 문구와 아이콘 8개(움직임은 Task 9C), 설계 9항의 둥근 모서리(`--round: 12px`, `--round-card: 16px`, 배지 `999px`). 아이콘은 `src/index.html`의 `<template id="ico-…">`에 있고 `app.js`의 `icon(name)`이 복사본을 준다. 내 위치 버튼은 출발 칸 옆, 반대 방향 버튼은 도착 칸 옆에 놓인다. 버튼 id(`open-settings`, `close-settings`, `map-full`, `swap-stops`, `locate-me`)와 공개 함수는 그대로다. 갈 수 없을 때의 도움말은 [지금 버스]와 [전체 시간표]에 모두 나온다.
 
 - [ ] **Step 1: 테스트 작성** — 지금 문구를 확인하는 테스트를 13절의 새 문구로 바꾸고 다음을 더한다.
   - `ui: no emoji in any screen`: 지금 버스, 전체 시간표, 지도(보통·크게), 펼친 칸, 설정, 막차가 지난 때, 갈 수 없는 쌍에서 화면 글자와 `aria-label`, `placeholder`에 이모티콘·기호·화살표(U+2190–U+2BFF, U+FE0F, U+1F000–U+1FAFF)가 없다.
   - `ui: icon buttons`: 설정, 설정 닫기, 내 위치에서 출발, 반대 방향, 크게 보기, 지도 닫기 버튼은 보이는 글자가 없고, `svg[aria-hidden="true"]` 하나와 정확한 `aria-label`이 있고, 44px 이상이다. 내 위치 버튼은 출발 칸과, 반대 방향 버튼은 도착 칸과 같은 줄에 있다(가장 큰 글자, 360px 폭에서도).
+  - `ui: rounded corners`: 보이는 버튼, 입력 칸, 추천 줄, 지도 틀은 12px, 버스 카드와 설정 창은 16px, 배지는 999px다. 카드와 지도는 화면 끝에서 8px 떨어지고 카드 글줄은 `#summary`와 같은 왼쪽 세로줄에 있다. 큰 지도는 0px이고 화면을 꽉 채운다.
   - `ui: information icons`: 다음 버스에 아이콘과 읽히는 글자 `다음 버스`가 한 번만 있고, 막차와 돌아오는 막차 제목에 아이콘이 있다.
   - `ui: short words`: 직행 카드 `직행 · N분`, 환승 카드 두 줄, 막차 제목 `막차`·`돌아오는 막차`, 시각 줄 `HH:MM 출발 · HH:MM 도착`이 정확하다.
   - `ui: no-route help on both screens`: 갈 수 없는 쌍에서 두 화면 모두 `남해공용터미널이나 지족까지 먼저 찾아보세요`를 보인다.
