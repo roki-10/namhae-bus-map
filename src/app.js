@@ -50,6 +50,7 @@
   const KAKAO_TIMEOUT_MS = 8000;
   var kakaoLoader = loadKakao;
   var mapSession = null;
+  var mapClosePending = false;
   var places = [
     { label: '남해읍', id: '남해공용터미널' },
     { label: '이동', id: '이동' },
@@ -242,6 +243,8 @@
   }
 
   function startup(options) {
+    // A reload restores the history entry, but the new document starts in the small view.
+    if (history.state && history.state.mapFull) history.replaceState(null, '');
     displayFontSize(readStored(fontKey));
     locatingOnOpen = true;
     fromInput.value = '';
@@ -720,10 +723,11 @@
     return previous;
   }
 
-  function mapUnavailable(session) {
+  function mapUnavailable(session, error) {
     if (session !== mapSession || session.failed) return;
     clearTimeout(session.timer);
     session.failed = true;
+    if (error) console.error(error);
     // The SDK may already have set overflow and positioning before failing.
     mapBox.removeAttribute('style');
     var message = element('p', 'notice', '지도를 불러오지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
@@ -748,12 +752,14 @@
     var session = { layers: [] };
     mapSession = session;
     var key = window.NAMHAE_KAKAO_KEY;
-    function failed() { mapUnavailable(session); }
+    function failed(error) { mapUnavailable(session, error || new Error('Kakao Maps SDK unavailable')); }
     if (!key) {
-      failed();
+      mapUnavailable(session);
       return;
     }
-    session.timer = setTimeout(failed, KAKAO_TIMEOUT_MS);
+    session.timer = setTimeout(function () {
+      failed(new Error('Kakao Maps SDK load timed out'));
+    }, KAKAO_TIMEOUT_MS);
     try {
       kakaoLoader(kakaoSdkUrl(key)).then(function (kakao) {
         // A reset or a timeout retires this load, including a late maps.load callback.
@@ -764,7 +770,7 @@
         drawMap(true);
       }).catch(failed);
     } catch (error) {
-      failed();
+      failed(error);
     }
   }
 
@@ -778,22 +784,24 @@
         session.map = new maps.Map(mapBox, { center: new maps.LatLng(34.80, 127.95), level: 9 });
       }
       if (relayout) session.map.relayout();
-      drawRoute(session);
+      drawRoute(session, relayout);
     } catch (error) {
-      mapUnavailable(session);
+      mapUnavailable(session, error);
     }
   }
 
-  function drawRoute(session) {
+  function drawRoute(session, relayout) {
     var maps = session.maps;
     clearLayers(session);
-    var bounds = new maps.LatLngBounds();
-    var hasBounds = false;
+    var from = resolveInput(fromInput);
+    var to = resolveInput(toInput);
+    var legs = firstBus ? firstBus.legs.map(function (leg) {
+      return legVisits(leg).map(function (visit) { return visit.stop; });
+    }) : [];
+    var points = new Map();
     function routePoint(stop) {
-      var point = new maps.LatLng(stop.lat, stop.lng);
-      bounds.extend(point);
-      hasBounds = true;
-      return point;
+      if (!points.has(stop.id)) points.set(stop.id, new maps.LatLng(stop.lat, stop.lng));
+      return points.get(stop.id);
     }
     function dot(position, kind, stop) {
       var node = element('div', 'map-point ' + kind);
@@ -807,24 +815,31 @@
         map: session.map, position: position, content: node, xAnchor: 0.5, yAnchor: 0.5
       }));
     }
-    if (firstBus) {
+    if (legs.length) {
       var accent = getComputedStyle(mapBox).getPropertyValue('--accent').trim();
-      firstBus.legs.forEach(function (leg) {
-        var path = legVisits(leg).map(function (visit) { return index.stopsById[visit.stop]; })
-          .filter(function (stop) { return stop.located; }).map(routePoint);
+      legs.forEach(function (ids) {
+        var path = ids.map(function (id) { return index.stopsById[id]; })
+          .filter(function (stop) { return stop.located; });
         if (path.length < 2) return;
         session.layers.push(new maps.Polyline({
-          map: session.map, path: path, strokeColor: accent, strokeWeight: 6, strokeOpacity: 0.9
+          map: session.map, path: path.map(routePoint), strokeColor: accent, strokeWeight: 6, strokeOpacity: 0.9
         }));
       });
     }
-    var from = resolveInput(fromInput);
-    var to = resolveInput(toInput);
     if (from && from.located) dot(routePoint(from), 'map-origin', from);
     if (to && to.located && to !== from) dot(routePoint(to), 'map-destination', to);
     // Device coordinates are used only for this local dot, never to frame or request tiles.
     if (riderPoint) dot(new maps.LatLng(riderPoint.lat, riderPoint.lng), 'map-rider');
-    if (hasBounds) {
+    // Preserve the rider's pan and zoom when only the time or theme changed.
+    var routeKey = JSON.stringify([from && from.id, to && to.id, legs]);
+    if (!relayout && routeKey === session.routeKey) return;
+    session.routeKey = routeKey;
+    if (points.size === 1) {
+      session.map.setCenter(points.values().next().value);
+      session.map.setLevel(6);
+    } else if (points.size > 1) {
+      var bounds = new maps.LatLngBounds();
+      points.forEach(function (point) { bounds.extend(point); });
       // Keep endpoint labels inside the map on a narrow screen.
       var inset = Math.min(mapBox.clientWidth, mapBox.clientHeight) / 4;
       session.map.setBounds(bounds, inset, inset, inset, inset);
@@ -848,7 +863,8 @@
       if (location.hash !== '#map') history.replaceState(null, '', '#map');
       history.pushState({ mapFull: true }, '');
       displayMapFull(true);
-    } else {
+    } else if (!mapClosePending) {
+      mapClosePending = true;
       history.back();
     }
   }
@@ -894,6 +910,7 @@
   });
   window.addEventListener('hashchange', showHashPage);
   window.addEventListener('popstate', function (event) {
+    mapClosePending = false;
     var full = !!(event.state && event.state.mapFull && location.hash === '#map');
     if (full) showPage('map');
     displayMapFull(full);

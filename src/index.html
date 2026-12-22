@@ -1,16 +1,20 @@
 <title>남해 버스 지도</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
+  /* Kakao tiles stay light. The fallback and the sibling button inherit the page theme. */
+  :root, #bus-map:not(.map-fallback) {
+    --surface: #FFFFFF; --fg: #1A2433; --accent: #1769E0;
+    color-scheme: light;
+  }
   :root {
-    --bg: #F5F8FC; --surface: #FFFFFF; --fg: #1A2433; --muted: #4A5668;
-    --line: #C9D3E0; --accent: #1769E0; --accent-soft: #EAF2FD; --on-accent: #FFFFFF;
+    --bg: #F5F8FC; --muted: #4A5668;
+    --line: #C9D3E0; --accent-soft: #EAF2FD; --on-accent: #FFFFFF;
     --badge-light: #FFFFFF; --badge-dark: #1A2433; --badge-black: #000000;
     --gap-in: 8px; --pad: 16px; --gap-out: 24px;
     --font-small: 14px; --font-normal: 16px; --font-large: 19px; --font-largest: 22px;
     --font-title: 1.125rem; --font-wait: 1.25rem;
     --font-ui: 'Noto Sans KR', system-ui, -apple-system, 'Segoe UI', sans-serif;
     font-size: var(--font-normal);
-    color-scheme: light;
   }
   :root[data-font-size="small"] { font-size: var(--font-small); }
   :root[data-font-size="large"] { font-size: var(--font-large); }
@@ -27,7 +31,10 @@
     --line: #2E3B4E; --accent: #7DB3FF; --accent-soft: #1B2A40; --on-accent: #0F1722;
     color-scheme: dark;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  /* Inside the SDK container only our overlays and place list use the page reset. */
+  :where(:not(#bus-map *), .map-fallback *, .map-point, .map-label) {
+    box-sizing: border-box; margin: 0; padding: 0;
+  }
   [hidden] { display: none !important; }
   body {
     display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center;
@@ -39,17 +46,21 @@
   :focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
   h1, h2 { font-size: var(--font-title); }
   ol, ul { list-style: none; }
-  a, button, input { min-width: 0; min-height: 44px; max-width: 100%; }
-  a { display: inline-flex; align-items: center; color: var(--accent); text-underline-offset: 0.2em; }
-  button, input {
+  :is(a, button, input):not(:where(#bus-map *)) { min-width: 0; min-height: 44px; max-width: 100%; }
+  a:not(:where(#bus-map *)) {
+    display: inline-flex; align-items: center; color: var(--accent); text-underline-offset: 0.2em;
+  }
+  :is(button, input):not(:where(#bus-map *)) {
     padding: var(--gap-in) var(--pad); font: inherit; color: var(--fg); text-align: left;
     background: var(--surface); border: 1px solid var(--line); border-radius: var(--gap-in);
   }
-  button { cursor: pointer; font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; }
-  button:enabled:hover, button:enabled:active { background: var(--accent-soft); color: var(--fg); border-color: var(--accent); }
-  button:disabled, #locate-me[aria-disabled="true"] { color: var(--muted); cursor: wait; }
-  input { justify-self: stretch; caret-color: var(--accent); }
-  input::placeholder { color: var(--muted); opacity: 1; }
+  button:not(:where(#bus-map *)) { cursor: pointer; font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; }
+  button:not(:where(#bus-map *)):enabled:is(:hover, :active) {
+    background: var(--accent-soft); color: var(--fg); border-color: var(--accent);
+  }
+  button:not(:where(#bus-map *)):disabled, #locate-me[aria-disabled="true"] { color: var(--muted); cursor: wait; }
+  input:not(:where(#bus-map *)) { justify-self: stretch; caret-color: var(--accent); }
+  input:not(:where(#bus-map *))::placeholder { color: var(--muted); opacity: 1; }
   #departure-time, .time { font-variant-numeric: tabular-nums; }
   .notice, .muted, .estimated, #result-count, .journey-notes, .sources { color: var(--muted); }
 

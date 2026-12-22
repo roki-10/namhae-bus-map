@@ -979,7 +979,7 @@
   var kakao;
 
   function fakeKakao() {
-    var log = { urls: [], maps: [], overlays: [], lines: [], relayouts: 0, bounds: [] };
+    var log = { urls: [], maps: [], overlays: [], lines: [], relayouts: 0, bounds: [], centers: [], levels: [] };
 
     function LatLng(lat, lng) {
       assert(Number.isFinite(lat) && Number.isFinite(lng), 'invalid map coordinates');
@@ -995,6 +995,8 @@
       this.options = options;
       this.relayout = function () { log.relayouts++; };
       this.setBounds = function (bounds) { log.bounds.push(bounds); };
+      this.setCenter = function (point) { log.centers.push(point); };
+      this.setLevel = function (level) { log.levels.push(level); };
       log.maps.push(this);
     }
     function layer(records) {
@@ -1025,6 +1027,19 @@
   async function openMap() {
     app.showPage('map');
     await new Promise(function (resolve) { setTimeout(resolve, 0); });
+  }
+
+  function withMapErrors(check) {
+    return async function () {
+      var original = console.error;
+      var errors = [];
+      console.error = function () { errors.push(Array.from(arguments)); };
+      try {
+        await check(errors);
+      } finally {
+        console.error = original;
+      }
+    };
   }
 
   function checkPlaces() {
@@ -1109,6 +1124,23 @@
     assert(!visible(byId('bus-map')), 'map visible under timetable');
   });
 
+  test('ui: map keeps sdk link size', async function () {
+    await openMap();
+    var link = document.createElement('a');
+    link.href = '#';
+    var logo = document.createElement('img');
+    link.style.cssText = logo.style.cssText = 'float:left;width:32px;height:10px';
+    link.appendChild(logo);
+    byId('bus-map').appendChild(link);
+    try {
+      var height = link.getBoundingClientRect().height;
+      assert(Math.abs(height - 10) <= 1, 'SDK logo link height ' + height);
+      eq(logo.getBoundingClientRect().top, link.getBoundingClientRect().top, 'logo pushed down');
+    } finally {
+      link.remove();
+    }
+  });
+
   test('ui: map shows route', async function () {
     app.setStops('남해공용터미널', '상주');
     await openMap();
@@ -1126,6 +1158,64 @@
     assert(path.every(function (point) { return points.some(function (p) {
       return p.lat === point.lat && p.lng === point.lng;
     }); }), 'bounds missing part of route');
+  });
+
+  test("ui: map keeps the rider's view", async function () {
+    var time = '08:00';
+    app.setClock(function () { return time; });
+    app.setStops('남해공용터미널', '상주');
+    await openMap();
+    eq(kakao.bounds.length, 1, 'initial route fit');
+    time = '08:01';
+    app.refresh();
+    document.dispatchEvent(new Event('visibilitychange'));
+    eq(kakao.bounds.length, 1, 'minute or visibility reset the view');
+    // A later 501 has the same stops. The 502 takes a different path to 상주.
+    time = '10:15';
+    app.refresh();
+    eq(kakao.bounds.length, 1, 'same stops at a different time');
+    time = '12:00';
+    app.refresh();
+    eq(kakao.bounds.length, 2, 'changed intermediate stops');
+    app.setStops('남해공용터미널', '지족');
+    eq(kakao.bounds.length, 3, 'destination change should fit once');
+    eq(kakao.centers.length, 0, 'unexpected recenter');
+    eq(kakao.levels.length, 0, 'unexpected zoom');
+  });
+
+  test('ui: map uses light colours in dark theme', async function () {
+    var root = document.documentElement;
+    var theme = root.getAttribute('data-theme');
+    try {
+      root.dataset.theme = 'dark';
+      app.setStops('남해공용터미널', '상주');
+      await openMap();
+      function accent(node) { return getComputedStyle(node).getPropertyValue('--accent').trim(); }
+      eq(accent(byId('bus-map')), '#1769E0', 'light map accent');
+      eq(kakao.lines[0].options.strokeColor, '#1769E0', 'line on light tiles');
+      eq(accent(byId('map-full')), '#7DB3FF', 'button follows dark theme');
+      window.NAMHAE_KAKAO_KEY = '';
+      app.setKakaoLoader(kakao.load);
+      await openMap();
+      eq(accent(byId('bus-map')), '#7DB3FF', 'fallback follows dark theme');
+    } finally {
+      if (theme === null) root.removeAttribute('data-theme');
+      else root.setAttribute('data-theme', theme);
+    }
+  });
+
+  test('ui: map with one stop', async function () {
+    localStorage.setItem(fromKey, '남해공용터미널');
+    localStorage.removeItem(toKey);
+    app.startup(timedOut);
+    await openMap();
+    eq(kakao.bounds.length, 0, 'single stop should not use bounds');
+    eq(kakao.centers.length, 1, 'single-stop center count');
+    assert(atStop(kakao.centers[0], '남해공용터미널'), 'wrong center');
+    eq(kakao.levels.length, 1, 'single-stop zoom count');
+    eq(kakao.levels[0], 6, 'single-stop level');
+    app.refresh();
+    eq(kakao.centers.length + kakao.levels.length, 2, 'single-stop view reset on refresh');
   });
 
   test('ui: map updates transfer legs and location', async function () {
@@ -1149,25 +1239,35 @@
     var bounds = kakao.bounds[kakao.bounds.length - 1];
     assert(bounds.points.every(function (p) { return p.lat !== point.lat || p.lng !== point.lng; }),
       'rider coordinates used to request a map area');
+    assert(atStop(kakao.centers[0], '상주'), 'single-stop center must use the stop, not the rider');
     assert(!byId('directions').href.includes(String(point.lat)), 'rider latitude in directions');
     eq(kakao.lines.filter(onMap).length, 0, 'stale route for identical stops');
     eq(kakao.urls.length, 1, 'location triggered another load');
   });
 
-  test('ui: map falls back without key', async function () {
+  test('ui: map falls back without key', withMapErrors(async function (errors) {
     window.NAMHAE_KAKAO_KEY = '';
     await openMap();
     eq(kakao.urls.length, 0, 'loader called without a key');
+    eq(errors.length, 0, 'empty key logged an error');
     checkPlaces();
-  });
+  }));
 
-  test('ui: map falls back on loader failure', async function () {
-    app.setKakaoLoader(function () { return Promise.reject(new Error('offline')); });
+  test('ui: map falls back on loader failure', withMapErrors(async function (errors) {
+    var offline = new Error('offline');
+    app.setKakaoLoader(function () { return Promise.reject(offline); });
     await openMap();
     checkPlaces();
+    assert(errors.length === 1 && errors[0].includes(offline), 'loader rejection lost');
+    var blocked = new Error('blocked');
+    app.setKakaoLoader(function () { throw blocked; });
+    await openMap();
+    checkPlaces();
+    assert(errors.length === 2 && errors[1].includes(blocked), 'synchronous loader error lost');
     // Loading can finish on another tab before the SDK first sees its container.
     var broken = fakeKakao();
-    broken.sdk.maps.Map = function () { throw new Error('unavailable'); };
+    var unavailable = new Error('unavailable');
+    broken.sdk.maps.Map = function () { throw unavailable; };
     app.setKakaoLoader(broken.load);
     eq(byId('bus-map').textContent, '', 'reset left the old fallback');
     app.showPage('map');
@@ -1175,7 +1275,8 @@
     await Promise.resolve();
     await openMap();
     checkPlaces();
-  });
+    assert(errors.length === 3 && errors[2].includes(unavailable), 'map drawing error lost');
+  }));
 
   test('ui: map loader reset discards pending work', async function () {
     var finish;
@@ -1190,7 +1291,7 @@
     eq(kakao.maps.length, 1, 'retired loader drew a map');
   });
 
-  test('ui: map ignores a late SDK', async function () {
+  test('ui: map ignores a late SDK', withMapErrors(async function (errors) {
     var finish;
     var loads = 0;
     app.setKakaoLoader(function () {
@@ -1204,13 +1305,14 @@
     eq(byId('bus-map').querySelector('li'), null, 'immediate fallback while loading');
     await new Promise(function (resolve) { setTimeout(resolve, 8100); });
     checkPlaces();
+    assert(errors.length === 1 && /time.?out|timed out/i.test(errors[0].join(' ')), 'missing SDK timeout error');
     finish(kakao.sdk);
     app.showPage('now');
     await openMap();
     eq(loads, 1, 'retried after timeout');
     eq(kakao.maps.length, 0, 'late map after timeout');
     checkPlaces();
-  });
+  }));
 
   test('ui: map full screen opens and closes', async function () {
     app.setStops('남해공용터미널', '상주');
@@ -1223,15 +1325,46 @@
     eq(button.textContent, '⛶', 'open icon');
     button.click();
     checkFullMap();
+    [byId('summary'), document.querySelector('[role="tablist"]')].forEach(function (node) {
+      var rect = node.getBoundingClientRect();
+      var top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      assert(byId('map-frame').contains(top), 'full screen did not cover ' + (node.id || 'tabs'));
+    });
     assert(kakao.relayouts > layouts && kakao.bounds.length > fits, 'no relayout and fit on open');
     layouts = kakao.relayouts;
     fits = kakao.bounds.length;
-    await waitForBack(function () { mapButton('전체 화면 닫기').click(); });
+    var back = history.back;
+    var calls = 0;
+    history.back = function () { calls++; back.call(history); };
+    try {
+      await waitForBack(function () {
+        var close = mapButton('전체 화면 닫기');
+        close.click();
+        close.click();
+      });
+      eq(calls, 1, 'double close must go back once');
+    } finally {
+      history.back = back;
+    }
     mapButton('지도 전체 화면');
     eq(location.hash, '#map', 'hash after close');
     eq(box.getBoundingClientRect().width, original.width, 'restored width');
     eq(box.getBoundingClientRect().height, original.height, 'restored height');
     assert(kakao.relayouts > layouts && kakao.bounds.length > fits, 'no relayout and fit on close');
+  });
+
+  test('ui: map full screen after reload', async function () {
+    history.replaceState({ mapFull: true }, '', '#map');
+    app.startup(timedOut);
+    eq(history.state, null, 'stale full-screen entry on load');
+    eq(location.hash, '#map', 'reload hash');
+    var original = byId('bus-map').getBoundingClientRect().height;
+    mapButton('지도 전체 화면').click();
+    checkFullMap();
+    await waitForBack(function () { mapButton('전체 화면 닫기').click(); });
+    mapButton('지도 전체 화면');
+    eq(byId('bus-map').getBoundingClientRect().height, original, 'small map after one close');
+    eq(location.hash, '#map', 'hash after reload and close');
   });
 
   test('ui: map full screen closes on back', async function () {
