@@ -56,9 +56,36 @@ def build_preview(repo_root, preview_path) -> str:
     return output
 
 
+def build_site(repo_root, out_path) -> str:
+    """Promote the fragment's leading title into a standalone Korean document."""
+    fragment = build(repo_root, out_path)
+    title, _, body = fragment.partition("\n")
+    if not re.fullmatch(r"<title>[^<]+</title>", title):
+        raise ValueError("Expected the fragment to start with a title")
+    output = (
+        '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
+        + title + "</head><body>\n" + body + "</body></html>\n"
+    )
+    Path(out_path).write_text(output, encoding="utf-8", newline="\n")
+    return output
+
+
+def build_ui_test(repo_root, out_path) -> str:
+    """Run the UI checks after the app has started in the standalone page."""
+    site = build_site(repo_root, out_path)
+    checks = (Path(repo_root) / "tests" / "ui.checks.js").read_text(encoding="utf-8")
+    script = "<script>\n" + checks.replace("</", "<\\/") + "</script>\n"
+    output = site.replace("</body>", script + "</body>")
+    Path(out_path).write_text(output, encoding="utf-8", newline="\n")
+    return output
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parent.parent
     result = build(root, root / "dist" / "namhae-bus.html")
     print(f"Wrote dist/namhae-bus.html (UTF-8, LF; {len(result.encode('utf-8')):,} bytes)")
     preview = build_preview(root, root / "build" / "preview.html")
     print(f"Wrote build/preview.html (UTF-8, LF; {len(preview.encode('utf-8')):,} bytes)")
+    site = build_site(root, root / "site" / "index.html")
+    print(f"Wrote site/index.html (UTF-8, LF; {len(site.encode('utf-8')):,} bytes)")

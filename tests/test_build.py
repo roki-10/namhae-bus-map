@@ -92,6 +92,22 @@ class SingleFileBuildTest(unittest.TestCase):
         self.assertEqual(raw.decode("utf-8"), preview)
         self.assertNotIn(b"\r", raw)
 
+    def test_site_is_full_document(self):
+        path = self.folder / "site" / "index.html"
+        site = BUILDER.build_site(ROOT, path)
+        self.assertTrue(site.startswith('<!doctype html><html lang="ko"><head>'))
+        head, body = site.split("</head><body>")
+        self.assertIn('<meta charset="utf-8">', head)
+        self.assertIn(
+            '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">',
+            head,
+        )
+        self.assertEqual(head.count("<title>"), 1)
+        self.assertIn(self.output.splitlines()[0], head)
+        self.assertNotIn("<title>", body)
+        self.assertTrue(body.endswith("</body></html>\n"))
+        self.assertEqual(path.read_bytes(), site.encode("utf-8"))
+
     def fixture_repo(self):
         fixture = self.folder / "fixture"
         for name in ("src", "scripts", "data"):

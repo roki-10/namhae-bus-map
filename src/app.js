@@ -9,6 +9,15 @@
   var fromInput = document.getElementById('from-stop');
   var toInput = document.getElementById('to-stop');
   var timeInput = document.getElementById('departure-time');
+  var planner = document.getElementById('planner');
+  var togglePlanner = document.getElementById('toggle-planner');
+  var directions = document.getElementById('directions');
+  var settings = document.getElementById('settings');
+  var sizeButtons = document.querySelectorAll('#font-sizes button');
+  var fontKey = 'namhae-bus.fontSize';
+  var unsavedFontSize = null;
+  var tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  var clock = nowInSeoul;
   var timeEdited = false;
   var journeyList = document.getElementById('journey-list');
   var status = document.getElementById('result-status');
@@ -17,7 +26,9 @@
   var tomorrow = document.getElementById('tomorrow-first');
   var lastBuses = document.getElementById('last-buses');
   var locateButton = document.getElementById('locate-me');
-  locateButton.hidden = true;
+  var geolocation;
+  var locationDistance = '';
+  var pendingMapStop = null;
   var markers = new Map();
   var tapTargets = new Map();
   var places = [
@@ -82,6 +93,66 @@
     }).formatToParts(new Date());
     return parts.find(function (part) { return part.type === 'hour'; }).value + ':' +
       parts.find(function (part) { return part.type === 'minute'; }).value;
+  }
+
+  function displayFontSize(value) {
+    if (!['small', 'normal', 'large', 'largest'].includes(value)) value = 'normal';
+    document.documentElement.dataset.fontSize = value;
+    sizeButtons.forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button.dataset.size === value));
+    });
+    return value;
+  }
+
+  function applyFontSize(value) {
+    value = displayFontSize(value);
+    try {
+      localStorage.setItem(fontKey, value);
+      unsavedFontSize = null;
+    } catch (error) {
+      unsavedFontSize = value;
+    }
+  }
+
+  function showPage(name) {
+    if (!['now', 'timetable', 'map'].includes(name)) name = 'now';
+    var openingMap = name === 'map' && document.getElementById('map').hidden;
+    tabs.forEach(function (tab) {
+      var id = tab.getAttribute('aria-controls');
+      var selected = id === name;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      document.getElementById(id).hidden = !selected;
+    });
+    if (openingMap) showMap();
+  }
+
+  function showHashPage() {
+    showPage(location.hash.slice(1));
+  }
+
+  function setClock(fn) {
+    clock = fn;
+    refresh();
+  }
+
+  function refresh() {
+    if (!timeEdited) timeInput.value = clock();
+    updateResults();
+  }
+
+  function startup(options) {
+    geolocation = options && options.geolocation !== undefined ? options.geolocation : navigator.geolocation;
+    locateButton.hidden = inViewer || !geolocation || !locatedStops.length;
+    var fontSize = unsavedFontSize;
+    try {
+      if (!fontSize) fontSize = localStorage.getItem(fontKey);
+    } catch (error) {
+      // Storage may be unavailable in the Artifact viewer.
+    }
+    displayFontSize(fontSize);
+    showHashPage();
+    refresh();
   }
 
   function uniqueJourneys(journeys) {
@@ -215,6 +286,12 @@
   function updateResults() {
     var from = resolveInput(fromInput);
     var to = resolveInput(toInput);
+    var origin = from ? from.name : '출발 정류장';
+    if (from && locationDistance) origin = '📍 ' + origin + '(' + locationDistance + ')';
+    document.getElementById('summary').textContent = origin + ' → ' + (to ? to.name : '도착 정류장');
+    directions.hidden = !from || !from.located;
+    if (directions.hidden) directions.removeAttribute('href');
+    else directions.href = engine.kakaoDirectionsUrl(from);
     journeyList.replaceChildren();
     tomorrow.replaceChildren();
     tomorrow.hidden = true;
@@ -266,15 +343,30 @@
     renderLast('last-return', '↩ 돌아오는 막차', to, from);
   }
 
-  function selectStop(input, stop) {
-    input.value = stopLabel(stop);
+  function stopsChanged(input, distance) {
+    if (input === fromInput) {
+      locationDistance = distance || '';
+      pendingMapStop = null;
+      notice('location-notice', '');
+    }
     updateResults();
     if (map) map.closePopup();
+  }
+
+  function setStops(fromId, toId) {
+    fromInput.value = stopLabel(index.stopsById[fromId]);
+    toInput.value = stopLabel(index.stopsById[toId]);
+    stopsChanged(fromInput);
+  }
+
+  function selectStop(input, stop, distance) {
+    input.value = stopLabel(stop);
+    stopsChanged(input, distance);
     if (!window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
   }
 
   function stopPopup(stop) {
-    var popup = element('div');
+    var popup = element('div', 'stack');
     popup.appendChild(element('strong', 'popup-name', stop.name));
     popup.appendChild(element('p', 'popup-lines', stop.lines.join(' · ')));
     var actions = element('div', 'popup-actions');
@@ -295,7 +387,7 @@
   }
 
   function hasMapSize() {
-    if (!map) return false;
+    if (!map || document.getElementById('map').hidden) return false;
     var size = map.getSize();
     return Number.isFinite(size.x) && Number.isFinite(size.y) && size.x > 0 && size.y > 0;
   }
@@ -310,7 +402,7 @@
     if (!hasMapSize()) return;
     // Clear before fitBounds emits zoomend so callback recovery can re-arm it.
     fitPending = false;
-    map.fitBounds(bounds, { padding: [32, 40], animate: false });
+    map.fitBounds(bounds, { padding: [24, 24], animate: false });
   }
 
   function recoverMapView(error) {
@@ -339,9 +431,46 @@
         fitMap();
         updateMarkers(resolveInput(fromInput), resolveInput(toInput));
       }
+      showLocatedStop();
     } catch (error) {
       recoverMapView(error);
     }
+  }
+
+  function showLocatedStop() {
+    if (!pendingMapStop || !hasValidMapView()) return;
+    var stop = pendingMapStop;
+    pendingMapStop = null;
+    map.setView([stop.lat, stop.lng], 14, { animate: !reducedMotion.matches });
+    markers.get(stop.id).openPopup();
+  }
+
+  function showMap() {
+    if (!window.L) {
+      mapUnavailable('지도를 불러오지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
+      return;
+    }
+    try {
+      if (!map) {
+        initMap();
+        updateMarkers(resolveInput(fromInput), resolveInput(toInput));
+        showLocatedStop();
+      } else {
+        fitPending = true;
+        resizeMap();
+      }
+    } catch (error) {
+      mapUnavailable('지도를 표시하지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
+      console.error('Map initialization failed:', error);
+    }
+  }
+
+  function mapUnavailable(message) {
+    document.getElementById('fit-map').hidden = true;
+    document.getElementById('map-caption').hidden = true;
+    document.getElementById('bus-map').hidden = true;
+    document.getElementById('osm-attribution').hidden = true;
+    notice('map-notice', message);
   }
 
   function showPlaceLabels() {
@@ -376,13 +505,8 @@
   }
 
   function initMap() {
-    if (!window.L) {
-      document.getElementById('fit-map').hidden = true;
-      notice('map-notice', '지도를 불러오지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
-      return;
-    }
     bounds = window.L.latLngBounds(locatedStops.map(function (stop) { return [stop.lat, stop.lng]; }));
-    map = window.L.map('map', {
+    map = window.L.map('bus-map', {
       zoomControl: false, attributionControl: false,
       zoomAnimation: !reducedMotion.matches, fadeAnimation: !reducedMotion.matches,
       markerZoomAnimation: !reducedMotion.matches
@@ -411,7 +535,7 @@
       marker.bindPopup(function () { return stopPopup(stop); }, { maxWidth: 285 });
       marker.on('add', function () { setupMarkerKeyboard(marker, stop); });
       var target = window.L.circleMarker([stop.lat, stop.lng], {
-        pane: 'stopTapPane', radius: 11, stroke: false, fill: true, fillOpacity: 0
+        pane: 'stopTapPane', radius: 22, stroke: false, fill: true, fillOpacity: 0
       });
       target.on('click', function () { marker.openPopup(); });
       target.on('add', function () {
@@ -437,10 +561,8 @@
     if (inViewer) {
       showPlaceLabels();
     } else {
-      var attribution = window.L.control.attribution({ prefix: false }).addTo(map);
       tileLayer = window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>'
+        maxZoom: 19
       });
       var tileFailures = 0;
       tileLayer.on('tileerror', function () {
@@ -449,7 +571,6 @@
           if (tileFailures > 5 && map.hasLayer(tileLayer)) {
             map.removeLayer(tileLayer);
             showPlaceLabels();
-            attribution.remove();
             document.getElementById('osm-attribution').hidden = true;
             document.getElementById('map-caption').textContent = '정류장 선택 · 배경 지도 없이 노선만 표시해요';
             notice('map-notice', '배경 지도를 불러오지 못해 노선과 정류장만 표시해요.');
@@ -460,10 +581,9 @@
       });
       tileLayer.addTo(map);
       document.getElementById('osm-attribution').hidden = false;
-      locateButton.hidden = !navigator.geolocation;
     }
     if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(resizeMap).observe(document.getElementById('map'));
+      new ResizeObserver(resizeMap).observe(document.getElementById('bus-map'));
     }
     window.addEventListener('resize', resizeMap);
   }
@@ -486,46 +606,70 @@
     document.getElementById('all-notes').appendChild(element('li', '', note.text));
   });
   document.getElementById('contact').textContent = data.timetables.meta.contact;
-  document.getElementById('planner').addEventListener('submit', function (event) { event.preventDefault(); });
-  [fromInput, toInput, timeInput].forEach(function (input) {
-    ['input', 'change'].forEach(function (type) {
-      input.addEventListener(type, function () {
-        if (input === timeInput) timeEdited = true;
-        updateResults();
-      });
+  togglePlanner.addEventListener('click', function () {
+    planner.hidden = !planner.hidden;
+    togglePlanner.setAttribute('aria-expanded', String(!planner.hidden));
+  });
+  document.getElementById('open-settings').addEventListener('click', function () { settings.showModal(); });
+  document.getElementById('close-settings').addEventListener('click', function () { settings.close(); });
+  sizeButtons.forEach(function (button) {
+    button.addEventListener('click', function () { applyFontSize(button.dataset.size); });
+  });
+  tabs.forEach(function (tab, i) {
+    tab.addEventListener('click', function () {
+      var name = tab.getAttribute('aria-controls');
+      location.hash = name;
+      showPage(name);
+    });
+    tab.addEventListener('keydown', function (event) {
+      var next;
+      if (event.key === 'ArrowRight') next = (i + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') next = (i + tabs.length - 1) % tabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      tabs[next].focus();
+      tabs[next].click();
+    });
+  });
+  window.addEventListener('hashchange', showHashPage);
+  planner.addEventListener('submit', function (event) { event.preventDefault(); });
+  ['input', 'change'].forEach(function (type) {
+    [fromInput, toInput].forEach(function (input) {
+      input.addEventListener(type, function () { stopsChanged(input); });
+    });
+    timeInput.addEventListener(type, function () {
+      timeEdited = true;
+      updateResults();
     });
   });
   document.getElementById('swap-stops').addEventListener('click', function () {
     var previous = fromInput.value;
     fromInput.value = toInput.value;
     toInput.value = previous;
-    updateResults();
+    stopsChanged(fromInput);
   });
   document.getElementById('time-now').addEventListener('click', function () {
     timeEdited = false;
-    timeInput.value = nowInSeoul();
-    updateResults();
+    refresh();
   });
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible' && !timeEdited) {
-      timeInput.value = nowInSeoul();
-      updateResults();
-    }
+    if (document.visibilityState === 'visible' && !timeEdited) refresh();
   });
   document.getElementById('fit-map').addEventListener('click', fitMap);
   locateButton.addEventListener('click', function () {
-    if (inViewer || !navigator.geolocation || !locatedStops.length) return;
+    if (inViewer || !geolocation || !locatedStops.length) return;
     locateButton.disabled = true;
-    navigator.geolocation.getCurrentPosition(function (position) {
+    geolocation.getCurrentPosition(function (position) {
       locateButton.disabled = false;
       var point = { lat: position.coords.latitude, lng: position.coords.longitude };
-      var nearest = locatedStops.reduce(function (best, stop) {
-        return engine.distanceKm(point, stop) < engine.distanceKm(point, best) ? stop : best;
-      }, locatedStops[0]);
-      selectStop(fromInput, nearest);
+      var match = engine.nearestStop(locatedStops, point);
+      var nearest = match.stop;
+      selectStop(fromInput, nearest, engine.formatDistance(match.km));
       notice('location-notice', '가장 가까운 정류장인 ' + nearest.name + '을 출발로 골랐어요.');
-      map.setView([nearest.lat, nearest.lng], 14, { animate: !reducedMotion.matches });
-      markers.get(nearest.id).openPopup();
+      pendingMapStop = nearest;
+      showLocatedStop();
     }, function () {
       locateButton.disabled = false;
       locateButton.hidden = true;
@@ -535,16 +679,13 @@
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
     updateMarkers(resolveInput(fromInput), resolveInput(toInput));
   });
-  timeInput.value = nowInSeoul();
-  // Render the planner independently so a blocked CDN cannot prevent a search.
-  updateResults();
-  try {
-    initMap();
-    updateMarkers(resolveInput(fromInput), resolveInput(toInput));
-  } catch (error) {
-    locateButton.hidden = true;
-    document.getElementById('fit-map').hidden = true;
-    notice('map-notice', '지도를 표시하지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
-    console.error('Map initialization failed:', error);
-  }
+  window.NamhaeBus.app = {
+    showPage: showPage,
+    applyFontSize: applyFontSize,
+    setClock: setClock,
+    setStops: setStops,
+    refresh: refresh,
+    startup: startup
+  };
+  startup();
 })();
