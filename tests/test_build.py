@@ -2,6 +2,7 @@
 
 import importlib.util
 from html.parser import HTMLParser
+import json
 from pathlib import Path
 import shutil
 import tempfile
@@ -12,7 +13,6 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("build_page", ROOT / "scripts" / "build.py")
 BUILDER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
-LEAFLET = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"
 
 
 class PageParser(HTMLParser):
@@ -54,7 +54,7 @@ class SingleFileBuildTest(unittest.TestCase):
     def test_artifact_fragment_and_placeholders(self):
         self.assertTrue(self.output.startswith("<title>남해 버스 지도</title>\n"))
         self.assertIn('<meta name="claude:viewport-fit-sides" content="cover">', self.output)
-        for placeholder in ("/*DATA*/", "/*ENGINE*/", "/*APP*/"):
+        for placeholder in ("/*DATA*/", "/*ENGINE*/", "/*KAKAO_KEY*/", "/*APP*/"):
             self.assertNotIn(placeholder, self.output)
         for tag in ("html", "head", "body"):
             self.assertNotIn(tag, self.page.tags)
@@ -64,20 +64,24 @@ class SingleFileBuildTest(unittest.TestCase):
         self.assertEqual(self.page.script_count, 4)
 
     def test_external_resources(self):
-        self.assertEqual(self.page.scripts, [LEAFLET])
-        self.assertLess(self.output.index('src="' + LEAFLET), self.output.index("window.NAMHAE_DATA = "))
+        self.assertEqual(self.page.scripts, [], "The map SDK must load only on demand")
         self.assertTrue(self.page.stylesheets)
         for url in self.page.stylesheets:
             self.assertEqual(urlsplit(url).scheme, "https")
             self.assertEqual(urlsplit(url).netloc, "fonts.googleapis.com")
         self.assertNotIn('<img', self.output.lower())
+        checks = PageParser()
+        checks.feed(BUILDER.build_ui_test(ROOT, self.folder / "ui.html"))
+        self.assertEqual(checks.scripts, [])
+        self.assertEqual(checks.stylesheets, [])
 
     def test_utf8_lf_and_stable_control_ids(self):
         raw = self.output_path.read_bytes()
         self.assertEqual(raw.decode("utf-8"), self.output)
         self.assertNotIn(b"\r", raw)
         self.assertEqual(len(self.page.ids), len(set(self.page.ids)))
-        for control_id in ("from-stop", "to-stop", "swap-stops", "departure-time", "time-now", "locate-me", "fit-map"):
+        for control_id in ("from-stop", "to-stop", "swap-stops", "departure-time",
+                           "time-now", "locate-me", "bus-map", "map-full"):
             self.assertIn(control_id, self.page.ids)
 
     def test_preview_wraps_the_same_fragment(self):
@@ -108,6 +112,23 @@ class SingleFileBuildTest(unittest.TestCase):
         self.assertTrue(body.endswith("</body></html>\n"))
         self.assertEqual(path.read_bytes(), site.encode("utf-8"))
 
+    def test_site_has_kakao_key(self):
+        site = BUILDER.build_site(ROOT, self.folder / "site.html")
+        config = json.loads((ROOT / "config" / "kakao.json").read_text(encoding="utf-8"))
+        app = (ROOT / "src" / "app.js").read_text(encoding="utf-8").replace("</", "<\\/")
+        for page in (self.output, site):
+            prefix = "<script>window.NAMHAE_KAKAO_KEY = "
+            self.assertEqual(page.count(prefix), 1)
+            self.assertLess(page.index(prefix), page.index(app))
+            value = page.split(prefix, 1)[1].split(";</script>", 1)[0]
+            self.assertEqual(json.loads(value), config["javascriptKey"])
+
+    def test_site_has_no_leaflet(self):
+        site = BUILDER.build_site(ROOT, self.folder / "site.html")
+        for page in (self.output, site):
+            self.assertFalse("leaflet" in page.lower())
+            self.assertFalse("tile.openstreetmap.org" in page.lower())
+
     def fixture_repo(self):
         fixture = self.folder / "fixture"
         for name in ("src", "scripts", "data"):
@@ -123,6 +144,7 @@ class SingleFileBuildTest(unittest.TestCase):
                 stream.write('\n// </ScRiPt><p>injected</p>\n')
         (fixture / "data/stops.json").write_text('[{"name":"</script><p>data</p>"}]', encoding="utf-8")
         output = BUILDER.build(fixture, self.folder / "escaped.html")
+        self.assertEqual(output.count('<script>window.NAMHAE_KAKAO_KEY = "";</script>'), 1)
         self.assertIn('<\\/script><p>data<\\/p>', output)
         self.assertEqual(output.count('<\\/ScRiPt><p>injected<\\/p>'), 2)
         parsed = PageParser()

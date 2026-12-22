@@ -976,18 +976,302 @@
     eq(byId('summary').textContent, '지족 → 남해공용터미널', 'late success replaced direct pick');
   });
 
+  var kakao;
+
+  function fakeKakao() {
+    var log = { urls: [], maps: [], overlays: [], lines: [], relayouts: 0, bounds: [] };
+
+    function LatLng(lat, lng) {
+      assert(Number.isFinite(lat) && Number.isFinite(lng), 'invalid map coordinates');
+      this.lat = lat;
+      this.lng = lng;
+    }
+    function LatLngBounds() {
+      this.points = [];
+      this.extend = function (point) { this.points.push(point); };
+    }
+    function Map(container, options) {
+      this.container = container;
+      this.options = options;
+      this.relayout = function () { log.relayouts++; };
+      this.setBounds = function (bounds) { log.bounds.push(bounds); };
+      log.maps.push(this);
+    }
+    function layer(records) {
+      return function (options) {
+        this.options = options;
+        this.map = options.map;
+        this.setMap = function (map) { this.map = map; };
+        records.push(this);
+      };
+    }
+    log.sdk = { maps: {
+      Map: Map, LatLng: LatLng, LatLngBounds: LatLngBounds,
+      CustomOverlay: layer(log.overlays), Polyline: layer(log.lines)
+    } };
+    log.load = function (url) {
+      log.urls.push(url);
+      return Promise.resolve(log.sdk);
+    };
+    return log;
+  }
+
+  function onMap(layer) { return layer.map === kakao.maps[0]; }
+  function atStop(point, id) {
+    var stop = timetableIndex.stopsById[id];
+    return point.lat === stop.lat && point.lng === stop.lng;
+  }
+
+  async function openMap() {
+    app.showPage('map');
+    await new Promise(function (resolve) { setTimeout(resolve, 0); });
+  }
+
+  function checkPlaces() {
+    var box = byId('bus-map');
+    assert(visible(box) && box.textContent.startsWith('지도를 불러오지 못했어요. 정류장 이름으로 경로를 찾아 주세요.'),
+      'fallback notice');
+    var places = {
+      '남해읍': '남해공용터미널', '이동': '이동', '상주': '상주', '미조': '본촌', '지족': '지족',
+      '창선': '수산', '삼천포': '부두주차장', '설천': '노량', '남면': '가천다랭이',
+      '서면': '서상마을앞', '고현': '도산(고현)', '은점': '은점'
+    };
+    var rows = Array.from(box.querySelectorAll('li'));
+    eq(rows.length, Object.keys(places).length, 'fallback places');
+    Object.keys(places).forEach(function (name) {
+      var lines = timetableIndex.stopsById[places[name]].lines.join('·');
+      assert(rows.some(function (row) {
+        return row.firstElementChild.textContent === name && row.lastElementChild.textContent === lines;
+      }), 'missing place or lines for ' + name);
+    });
+    eq(box.querySelector('button, a'), null, 'interactive fallback item');
+  }
+
+  function mapButton(label) {
+    var button = byId('map').querySelector('button[aria-label="' + label + '"]');
+    assert(button && visible(button) && !byId('bus-map').contains(button), label);
+    assert(button.getBoundingClientRect().height >= 44, 'small map button');
+    return button;
+  }
+
+  function waitForBack(action) {
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () {
+        window.removeEventListener('popstate', popped);
+        reject(new Error('no map popstate'));
+      }, 2000);
+      function popped() {
+        clearTimeout(timer);
+        resolve();
+      }
+      window.addEventListener('popstate', popped, { once: true });
+      action();
+    });
+  }
+
+  function checkFullMap() {
+    var rect = byId('bus-map').getBoundingClientRect();
+    assert(Math.abs(rect.left) <= 1 && Math.abs(rect.top) <= 1 &&
+      Math.abs(rect.width - innerWidth) <= 1 && Math.abs(rect.height - innerHeight) <= 1,
+      'map does not fill the viewport');
+    assert(history.state && history.state.mapFull, 'missing full-screen history entry');
+    eq(mapButton('전체 화면 닫기').textContent, '✕', 'close icon');
+  }
+
+  test('ui: map sdk only when map opened', async function () {
+    app.startup(timedOut);
+    app.showPage('now');
+    eq(kakao.urls.length, 0, 'loader on startup');
+    eq(app.kakaoSdkUrl('a +&'), 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=a%20%2B%26&autoload=false',
+      'encoded SDK URL');
+    await openMap();
+    eq(kakao.urls.length, 1, 'first load');
+    eq(kakao.urls[0], app.kakaoSdkUrl('test-key'), 'SDK request');
+    eq(kakao.maps[0].container, byId('bus-map'), 'map container');
+    var options = kakao.maps[0].options;
+    eq(options.center.lat, 34.80, 'initial latitude');
+    eq(options.center.lng, 127.95, 'initial longitude');
+    eq(options.level, 9, 'initial level');
+    var before = kakao.relayouts;
+    app.showPage('now');
+    await openMap();
+    eq(kakao.urls.length, 1, 'repeat load');
+    eq(kakao.maps.length, 1, 'map reuse');
+    assert(kakao.relayouts > before, 'map re-entry did not relayout');
+  });
+
+  test('ui: map view only on map tab', async function () {
+    app.showPage('now');
+    assert(!visible(byId('bus-map')), 'map visible under now');
+    await openMap();
+    assert(visible(byId('bus-map')), 'map hidden on map tab');
+    app.showPage('timetable');
+    assert(!visible(byId('bus-map')), 'map visible under timetable');
+  });
+
+  test('ui: map shows route', async function () {
+    app.setStops('남해공용터미널', '상주');
+    await openMap();
+    eq(kakao.lines.length, 1, 'first direct journey');
+    var line = kakao.lines[0].options;
+    var path = line.path;
+    assert(atStop(path[0], '남해공용터미널') && atStop(path[path.length - 1], '상주'), 'route endpoints');
+    assert(path.some(function (point) { return atStop(point, '이동'); }), 'missing intermediate stop');
+    eq(line.strokeColor, getComputedStyle(byId('bus-map')).getPropertyValue('--accent').trim(), 'route color');
+    eq(line.strokeWeight, 6, 'route weight');
+    eq(line.strokeOpacity, 0.9, 'route opacity');
+    eq(kakao.overlays.filter(onMap).length, 2, 'endpoint overlays');
+    assert(kakao.bounds.length > 0, 'route not fitted');
+    var points = kakao.bounds[kakao.bounds.length - 1].points;
+    assert(path.every(function (point) { return points.some(function (p) {
+      return p.lat === point.lat && p.lng === point.lng;
+    }); }), 'bounds missing part of route');
+  });
+
+  test('ui: map updates transfer legs and location', async function () {
+    app.setStops('남해공용터미널', '수산');
+    await openMap();
+    var lines = kakao.lines.filter(onMap);
+    eq(lines.length, 2, 'one line per leg');
+    var first = lines[0].options.path;
+    var second = lines[1].options.path;
+    assert(atStop(first[first.length - 1], '지족') && atStop(second[0], '지족') &&
+      atStop(second[second.length - 1], '수산'), 'transfer or alighting point');
+    app.setStops('미조·사항', '상주');
+    eq(kakao.overlays.filter(onMap).length, 1, 'unlocated origin');
+    eq(kakao.lines.filter(onMap).length, 1, 'old legs left on map');
+    var point = { lat: sangju.lat + 0.0001, lng: sangju.lng };
+    app.useLocation(point);
+    assert(kakao.overlays.filter(onMap).some(function (overlay) {
+      var position = overlay.options.position;
+      return position.lat === point.lat && position.lng === point.lng;
+    }), 'missing rider dot');
+    var bounds = kakao.bounds[kakao.bounds.length - 1];
+    assert(bounds.points.every(function (p) { return p.lat !== point.lat || p.lng !== point.lng; }),
+      'rider coordinates used to request a map area');
+    assert(!byId('directions').href.includes(String(point.lat)), 'rider latitude in directions');
+    eq(kakao.lines.filter(onMap).length, 0, 'stale route for identical stops');
+    eq(kakao.urls.length, 1, 'location triggered another load');
+  });
+
+  test('ui: map falls back without key', async function () {
+    window.NAMHAE_KAKAO_KEY = '';
+    await openMap();
+    eq(kakao.urls.length, 0, 'loader called without a key');
+    checkPlaces();
+  });
+
+  test('ui: map falls back on loader failure', async function () {
+    app.setKakaoLoader(function () { return Promise.reject(new Error('offline')); });
+    await openMap();
+    checkPlaces();
+    // Loading can finish on another tab before the SDK first sees its container.
+    var broken = fakeKakao();
+    broken.sdk.maps.Map = function () { throw new Error('unavailable'); };
+    app.setKakaoLoader(broken.load);
+    eq(byId('bus-map').textContent, '', 'reset left the old fallback');
+    app.showPage('map');
+    app.showPage('now');
+    await Promise.resolve();
+    await openMap();
+    checkPlaces();
+  });
+
+  test('ui: map loader reset discards pending work', async function () {
+    var finish;
+    app.setKakaoLoader(function () {
+      return new Promise(function (resolve) { finish = resolve; });
+    });
+    app.showPage('map');
+    app.setKakaoLoader(kakao.load);
+    finish(kakao.sdk);
+    await openMap();
+    eq(kakao.urls.length, 1, 'new loader skipped');
+    eq(kakao.maps.length, 1, 'retired loader drew a map');
+  });
+
+  test('ui: map ignores a late SDK', async function () {
+    var finish;
+    var loads = 0;
+    app.setKakaoLoader(function () {
+      loads++;
+      return new Promise(function (resolve) { finish = resolve; });
+    });
+    app.showPage('map');
+    app.showPage('now');
+    await openMap();
+    eq(loads, 1, 'duplicate pending load');
+    eq(byId('bus-map').querySelector('li'), null, 'immediate fallback while loading');
+    await new Promise(function (resolve) { setTimeout(resolve, 8100); });
+    checkPlaces();
+    finish(kakao.sdk);
+    app.showPage('now');
+    await openMap();
+    eq(loads, 1, 'retried after timeout');
+    eq(kakao.maps.length, 0, 'late map after timeout');
+    checkPlaces();
+  });
+
+  test('ui: map full screen opens and closes', async function () {
+    app.setStops('남해공용터미널', '상주');
+    await clickTab('map');
+    var box = byId('bus-map');
+    var original = box.getBoundingClientRect();
+    var layouts = kakao.relayouts;
+    var fits = kakao.bounds.length;
+    var button = mapButton('지도 전체 화면');
+    eq(button.textContent, '⛶', 'open icon');
+    button.click();
+    checkFullMap();
+    assert(kakao.relayouts > layouts && kakao.bounds.length > fits, 'no relayout and fit on open');
+    layouts = kakao.relayouts;
+    fits = kakao.bounds.length;
+    await waitForBack(function () { mapButton('전체 화면 닫기').click(); });
+    mapButton('지도 전체 화면');
+    eq(location.hash, '#map', 'hash after close');
+    eq(box.getBoundingClientRect().width, original.width, 'restored width');
+    eq(box.getBoundingClientRect().height, original.height, 'restored height');
+    assert(kakao.relayouts > layouts && kakao.bounds.length > fits, 'no relayout and fit on close');
+  });
+
+  test('ui: map full screen closes on back', async function () {
+    window.NAMHAE_KAKAO_KEY = '';
+    await clickTab('map');
+    checkPlaces();
+    mapButton('지도 전체 화면').click();
+    checkFullMap();
+    await waitForBack(function () { history.back(); });
+    mapButton('지도 전체 화면');
+    eq(location.hash, '#map', 'hash after back');
+    assert(byId('bus-map').getBoundingClientRect().height < innerHeight, 'still full screen');
+    checkPlaces();
+  });
+
+  test('ui: approx stop labelled', async function () {
+    app.setStops('상가', '상주');
+    await openMap();
+    assert(kakao.overlays.filter(onMap).some(function (overlay) {
+      return atStop(overlay.options.position, '상가') &&
+        overlay.options.content.textContent.startsWith('상가 (대략 위치)');
+    }), 'missing approximate stop label');
+  });
+
   async function run() {
     for (var entry of tests) {
       try {
         var keys = [fontKey, fromKey, toKey, recentKey];
         var saved = keys.map(function (key) { return localStorage.getItem(key); });
         var originalUrl = location.href;
+        var originalKey = window.NAMHAE_KAKAO_KEY;
+        kakao = fakeKakao();
+        var previousLoader = app.setKakaoLoader(kakao.load);
+        window.NAMHAE_KAKAO_KEY = 'test-key';
         try {
           var previousClock = app.setClock(function () { return '08:00'; });
           await entry.fn();
         } finally {
           if (byId('settings').open) byId('settings').close();
-          if (location.href !== originalUrl) history.replaceState(null, '', originalUrl);
+          if (location.href !== originalUrl || history.state) history.replaceState(null, '', originalUrl);
           keys.forEach(function (key, i) {
             if (saved[i] === null) localStorage.removeItem(key);
             else localStorage.setItem(key, saved[i]);
@@ -997,6 +1281,8 @@
           app.startup(timedOut);
           if (!byId('planner').hidden) toggle().click();
           if (previousClock) app.setClock(previousClock);
+          app.setKakaoLoader(previousLoader);
+          window.NAMHAE_KAKAO_KEY = originalKey;
         }
       } catch (error) {
         result.textContent = 'FAIL ' + entry.name + ': ' + error.message;

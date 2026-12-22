@@ -1,6 +1,7 @@
 """Build the Artifact-compatible page with all local JavaScript inlined."""
 
 import importlib.util
+import json
 from pathlib import Path
 import re
 
@@ -14,9 +15,14 @@ def build(repo_root, out_path) -> str:
     emitter = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(emitter)
     template = (repo_root / "src" / "index.html").read_text(encoding="utf-8")
+    try:
+        config = json.loads((repo_root / "config" / "kakao.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        config = {}
     insertions = {
         "/*DATA*/": emitter.emit_data_js(repo_root),
         "/*ENGINE*/": (repo_root / "src" / "engine.js").read_text(encoding="utf-8"),
+        "/*KAKAO_KEY*/": json.dumps(config.get("javascriptKey") or ""),
         "/*APP*/": (repo_root / "src" / "app.js").read_text(encoding="utf-8"),
     }
     for placeholder in insertions:
@@ -24,7 +30,7 @@ def build(repo_root, out_path) -> str:
             raise ValueError(f"Expected exactly one {placeholder} in template")
     # A one-pass substitution does not interpret placeholders within inserted data.
     output = re.sub(
-        r"/\*(?:DATA|ENGINE|APP)\*/",
+        r"/\*(?:DATA|ENGINE|KAKAO_KEY|APP)\*/",
         lambda match: insertions[match[0]].replace("</", "<\\/"),
         template,
     )
@@ -74,6 +80,8 @@ def build_site(repo_root, out_path) -> str:
 def build_ui_test(repo_root, out_path) -> str:
     """Run the UI checks after the app has started in the standalone page."""
     site = build_site(repo_root, out_path)
+    # The checks use a local map double and must also work without a font request.
+    site = re.sub(r'<link href="https://fonts\.googleapis\.com/[^"]+" rel="stylesheet">\n', "", site)
     checks = (Path(repo_root) / "tests" / "ui.checks.js").read_text(encoding="utf-8")
     script = "<script>\n" + checks.replace("</", "<\\/") + "</script>\n"
     output = site.replace("</body>", script + "</body>")

@@ -51,7 +51,7 @@
   input { justify-self: stretch; caret-color: var(--accent); }
   input::placeholder { color: var(--muted); opacity: 1; }
   #departure-time, .time { font-variant-numeric: tabular-nums; }
-  .notice, .muted, .estimated, #result-count, .journey-notes, .sources, .popup-lines { color: var(--muted); }
+  .notice, .muted, .estimated, #result-count, .journey-notes, .sources { color: var(--muted); }
 
   /* Shared outside edge for the header, controls and each journey's text. */
   .app, .stack, .field, .journey, .journey-notes, .groups, dialog[open] {
@@ -65,7 +65,7 @@
   .title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-in); }
   .icon { display: grid; place-items: center; min-width: 44px; padding: 0; font-size: var(--font-title); }
   #summary { font-weight: 700; }
-  #toggle-planner, #swap-stops, #time-now, #fit-map, #directions { justify-self: start; }
+  #toggle-planner, #swap-stops, #time-now, #directions { justify-self: start; }
   #toggle-planner, #time-now { color: var(--accent); }
   #recent-to { display: flex; flex-wrap: wrap; gap: var(--gap-in); }
   [role="tablist"] { margin-inline: var(--pad); }
@@ -110,63 +110,35 @@
   .sources h2 { color: var(--fg); }
   .phone { user-select: text; }
 
-  #bus-map { width: 100%; height: 60vh; min-height: 16rem; background: var(--surface); color: var(--fg); }
-  .popup-actions { display: flex; flex-wrap: wrap; gap: var(--gap-in); }
-  .place-label { color: var(--muted); font: 500 1rem/1.5 var(--font-ui); white-space: nowrap; pointer-events: none !important; }
-  .place-label span { background: var(--bg); padding-inline: var(--gap-in); pointer-events: none; }
+  #map-frame { position: relative; height: 60vh; min-height: 16rem; }
+  #map-frame.is-full { position: fixed; inset: 0; height: auto; min-height: 0; z-index: 2; }
+  html:has(#map-frame.is-full) { overflow: hidden; }
+  #bus-map {
+    width: 100%; height: 100%; isolation: isolate;
+    background: var(--surface); color: var(--fg);
+  }
+  #map-full { position: absolute; top: var(--gap-in); right: var(--gap-in); z-index: 1; }
+  #bus-map.map-fallback {
+    display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: var(--gap-out) var(--gap-in);
+    padding: var(--pad); overflow: auto; overscroll-behavior: contain; align-content: start;
+  }
+  .map-fallback > * { grid-column: 1; }
+  .map-point {
+    position: relative; width: 16px; height: 16px; border-radius: 50%; pointer-events: none;
+    background: var(--fg); border: 2px solid var(--surface);
+  }
+  .map-origin { width: 24px; height: 24px; background: var(--accent); }
+  .map-rider { background: var(--accent); outline: 2px solid var(--fg); }
+  .map-label {
+    position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%);
+    width: max-content; max-width: min(48vw, 14rem); white-space: normal; text-align: left;
+    background: var(--surface); color: var(--fg); border: 1px solid var(--fg);
+    font: 700 1rem/1.5 var(--font-ui); padding-inline: var(--gap-in);
+    border-radius: var(--gap-in); margin-bottom: var(--gap-in);
+  }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
   }
-
-  /* Leaflet 1.9.4 essentials, inlined for the Artifact stylesheet policy. */
-  .leaflet-container { overflow: hidden; position: relative; outline-offset: -3px; -webkit-tap-highlight-color: var(--line); font: 1rem/1.5 var(--font-ui); touch-action: none; }
-  .leaflet-pane, .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow, .leaflet-tile-container, .leaflet-pane > svg, .leaflet-pane > canvas, .leaflet-zoom-box, .leaflet-image-layer, .leaflet-layer { position: absolute; left: 0; top: 0; }
-  .leaflet-container img.leaflet-tile { max-width: none !important; max-height: none !important; width: 256px; padding: 0; }
-  .leaflet-tile, .leaflet-marker-icon, .leaflet-marker-shadow { user-select: none; -webkit-user-drag: none; }
-  .leaflet-tile { filter: inherit; visibility: hidden; }
-  .leaflet-tile-loaded { visibility: inherit; }
-  .leaflet-container .leaflet-overlay-pane svg { max-width: none !important; max-height: none !important; }
-  .leaflet-pane { z-index: 400; }
-  .leaflet-tile-pane { z-index: 200; }
-  .leaflet-overlay-pane { z-index: 400; }
-  .leaflet-shadow-pane { z-index: 500; }
-  .leaflet-marker-pane { z-index: 600; }
-  .leaflet-tooltip-pane { z-index: 650; }
-  .leaflet-popup-pane { z-index: 700; }
-  .leaflet-map-pane canvas { z-index: 100; }
-  .leaflet-map-pane svg { z-index: 200; }
-  .leaflet-zoom-animated { transform-origin: 0 0; }
-  .leaflet-zoom-anim .leaflet-zoom-animated { transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1); }
-  .leaflet-zoom-anim .leaflet-tile, .leaflet-pan-anim .leaflet-tile { transition: none; }
-  .leaflet-zoom-anim .leaflet-zoom-hide { visibility: hidden; }
-  .leaflet-interactive { cursor: pointer; }
-  .leaflet-grab { cursor: grab; }
-  .leaflet-dragging .leaflet-grab, .leaflet-dragging .leaflet-interactive { cursor: grabbing; }
-  .leaflet-pane > svg path { pointer-events: none; }
-  .leaflet-pane > svg path.leaflet-interactive { pointer-events: auto; }
-  .leaflet-control { position: relative; z-index: 800; pointer-events: auto; float: left; clear: both; }
-  .leaflet-top, .leaflet-bottom { position: absolute; z-index: 1000; pointer-events: none; }
-  .leaflet-top { top: 0; } .leaflet-right { right: 0; } .leaflet-bottom { bottom: 0; } .leaflet-left { left: 0; }
-  .leaflet-right .leaflet-control { float: right; }
-  .leaflet-top .leaflet-control { margin-top: var(--gap-in); }
-  .leaflet-right .leaflet-control { margin-right: var(--gap-in); }
-  .leaflet-bar { border: 1px solid var(--line); border-radius: var(--gap-in); background: var(--surface); }
-  .leaflet-bar a, .leaflet-container a.leaflet-popup-close-button {
-    display: grid; place-items: center; width: 44px; height: 44px; font-size: var(--font-title);
-    color: var(--fg); text-decoration: none;
-  }
-  .leaflet-bar a + a { border-top: 1px solid var(--line); }
-  .leaflet-bar a:hover { background: var(--accent-soft); }
-  .leaflet-bar a.leaflet-disabled { color: var(--muted); cursor: default; }
-  .leaflet-popup { position: absolute; margin-bottom: var(--pad); }
-  .leaflet-popup-content-wrapper { border-radius: var(--gap-in); background: var(--surface); color: var(--fg); border: 1px solid var(--line); }
-  .leaflet-popup-content { margin: var(--pad); min-width: 190px; max-width: 250px; overflow-wrap: anywhere; }
-  .popup-name { max-width: calc(100% - 44px); }
-  .leaflet-container a.leaflet-popup-close-button { position: absolute; top: 0; right: 0; }
-  .leaflet-popup-tip-container { width: 40px; height: 20px; position: absolute; left: 50%; transform: translateX(-50%); overflow: hidden; pointer-events: none; }
-  .leaflet-popup-tip { width: 17px; height: 17px; position: absolute; left: 50%; transform: translate(-50%, -50%) rotate(45deg); background: var(--surface); border: 1px solid var(--line); }
-  .leaflet-tooltip { position: absolute; padding: 0 var(--gap-in); background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--gap-in); white-space: nowrap; pointer-events: none; user-select: none; }
-  .leaflet-div-icon { background: var(--surface); border: 1px solid var(--line); }
 </style>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet">
 <main id="bus-app" class="app" lang="ko">
@@ -233,12 +205,11 @@
       <section id="last-return" class="stack last-bus" aria-label="돌아오는 막차"></section>
     </div>
   </section>
-  <section id="map" class="stack inset" role="tabpanel" aria-labelledby="tab-map" tabindex="0" hidden>
-    <p id="map-caption">정류장을 눌러 출발·도착 선택</p>
-    <div id="bus-map" role="region" aria-label="정류장을 눌러 출발과 도착을 고르는 지도"></div>
-    <p id="osm-attribution" hidden><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a></p>
-    <p id="map-notice" class="notice" role="status" hidden></p>
-    <button id="fit-map" type="button">전체 노선</button>
+  <section id="map" role="tabpanel" aria-labelledby="tab-map" tabindex="0" hidden>
+    <div id="map-frame">
+      <div id="bus-map" role="region" aria-label="버스 경로 지도"></div>
+      <button id="map-full" class="icon" type="button" aria-label="지도 전체 화면">⛶</button>
+    </div>
   </section>
 
   <dialog id="settings" aria-labelledby="settings-title">
@@ -266,7 +237,7 @@
     </section>
   </dialog>
 </main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script>/*DATA*/</script>
 <script>/*ENGINE*/</script>
+<script>window.NAMHAE_KAKAO_KEY = /*KAKAO_KEY*/;</script>
 <script>/*APP*/</script>
