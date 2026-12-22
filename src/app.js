@@ -8,6 +8,7 @@
   var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   var fromInput = document.getElementById('from-stop');
   var toInput = document.getElementById('to-stop');
+  var suggestions = null;
   var timeInput = document.getElementById('departure-time');
   var planner = document.getElementById('planner');
   var togglePlanner = document.getElementById('toggle-planner');
@@ -354,15 +355,76 @@
   }
 
   function setStops(fromId, toId) {
+    closeSuggestions();
     fromInput.value = stopLabel(index.stopsById[fromId]);
     toInput.value = stopLabel(index.stopsById[toId]);
     stopsChanged(fromInput);
   }
 
   function selectStop(input, stop, distance) {
+    closeSuggestions();
     input.value = stopLabel(stop);
     stopsChanged(input, distance);
     if (!window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
+  }
+
+  function closeSuggestions() {
+    if (!suggestions) return;
+    suggestions.input.setAttribute('aria-expanded', 'false');
+    suggestions.input.removeAttribute('aria-activedescendant');
+    suggestions.list.hidden = true;
+    suggestions.list.replaceChildren();
+    suggestions = null;
+  }
+
+  function showSuggestions(input) {
+    closeSuggestions();
+    if (!/[^\s·]/.test(input.value)) return;
+    var list = document.getElementById(input.getAttribute('aria-controls'));
+    var matches = engine.suggestStops(data.stops, input.value);
+    matches.forEach(function (match, i) {
+      var option = element('div', 'stack');
+      option.id = list.id + '-' + i;
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', 'false');
+      option.appendChild(element('strong', '', match.stop.name));
+      option.appendChild(element('span', 'muted', match.stop.lines.join('·')));
+      option.addEventListener('click', function () { selectStop(input, match.stop); });
+      list.appendChild(option);
+    });
+    if (!matches.length) {
+      var message = element('p', 'inset muted', '비슷한 정류장이 없어요');
+      message.setAttribute('role', 'status');
+      list.appendChild(message);
+    }
+    suggestions = { input: input, list: list, active: -1 };
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+  }
+
+  function suggestionKeydown(event) {
+    if (!suggestions || suggestions.input !== event.currentTarget || event.isComposing) return;
+    if (event.key === 'Escape' || event.key === 'Tab') {
+      if (event.key === 'Escape') event.preventDefault();
+      closeSuggestions();
+      return;
+    }
+    var options = suggestions.list.querySelectorAll('[role="option"]');
+    var active = suggestions.active;
+    if (event.key === 'Enter' && active >= 0) {
+      event.preventDefault();
+      options[active].click();
+      return;
+    }
+    if (!options.length || (event.key !== 'ArrowDown' && event.key !== 'ArrowUp')) return;
+    event.preventDefault();
+    if (active >= 0) options[active].setAttribute('aria-selected', 'false');
+    if (event.key === 'ArrowDown') active = (active + 1) % options.length;
+    else active = active <= 0 ? options.length - 1 : active - 1;
+    suggestions.active = active;
+    options[active].setAttribute('aria-selected', 'true');
+    suggestions.input.setAttribute('aria-activedescendant', options[active].id);
+    options[active].scrollIntoView({ block: 'nearest' });
   }
 
   function stopPopup(stop) {
@@ -588,11 +650,6 @@
     window.addEventListener('resize', resizeMap);
   }
 
-  data.stops.slice().sort(function (a, b) { return a.name.localeCompare(b.name, 'ko'); }).forEach(function (stop) {
-    var option = element('option');
-    option.value = stopLabel(stop);
-    document.getElementById('stop-options').appendChild(option);
-  });
   data.timetables.meta.sources.forEach(function (source) {
     var item = element('li');
     var link = element('a', '', source.line + ' · ' + source.revision + ' 개정');
@@ -607,6 +664,7 @@
   });
   document.getElementById('contact').textContent = data.timetables.meta.contact;
   togglePlanner.addEventListener('click', function () {
+    closeSuggestions();
     planner.hidden = !planner.hidden;
     togglePlanner.setAttribute('aria-expanded', String(!planner.hidden));
   });
@@ -635,16 +693,27 @@
   });
   window.addEventListener('hashchange', showHashPage);
   planner.addEventListener('submit', function (event) { event.preventDefault(); });
-  ['input', 'change'].forEach(function (type) {
-    [fromInput, toInput].forEach(function (input) {
-      input.addEventListener(type, function () { stopsChanged(input); });
+  [fromInput, toInput].forEach(function (input) {
+    input.addEventListener('input', function () {
+      stopsChanged(input);
+      showSuggestions(input);
     });
+    input.addEventListener('change', function () { stopsChanged(input); });
+    input.addEventListener('keydown', suggestionKeydown);
+  });
+  document.addEventListener('pointerdown', function (event) {
+    if (suggestions && event.target !== suggestions.input && !suggestions.list.contains(event.target)) {
+      closeSuggestions();
+    }
+  });
+  ['input', 'change'].forEach(function (type) {
     timeInput.addEventListener(type, function () {
       timeEdited = true;
       updateResults();
     });
   });
   document.getElementById('swap-stops').addEventListener('click', function () {
+    closeSuggestions();
     var previous = fromInput.value;
     fromInput.value = toInput.value;
     toInput.value = previous;

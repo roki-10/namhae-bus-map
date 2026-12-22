@@ -27,6 +27,72 @@
   test('toMin', function () { eq(E.toMin('07:05'), 425); eq(E.toMin('20:31'), 1231); });
   test('fmt', function () { eq(E.fmt(425), '07:05'); eq(E.fmt(1231), '20:31'); });
 
+  var S = [
+    { id: '남해공용터미널', name: '남해공용터미널', aliases: ['남해공용터미널', '터미널'], lines: ['서면선'] },
+    { id: '상주', name: '상주', aliases: ['상주'], lines: ['상주·미조선'] },
+    { id: '상주중학교', name: '상주중학교', aliases: ['상주중학교'], lines: ['상주·미조선'] },
+    { id: '대곡(고현)', name: '대곡(고현)', aliases: ['대곡(고현)'], lines: ['고현선'] },
+    { id: '대곡(창선)', name: '대곡(창선)', aliases: ['대곡(창선)'], lines: ['창선선'] }
+  ];
+
+  test('suggestStops prefix then contains', function () {
+    eq(E.suggestStops(S, '상주').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+    eq(E.suggestStops(S, '중학').map(function (r) { return r.stop.id; }), ['상주중학교']);
+  });
+  test('suggestStops alias, spaces, empty', function () {
+    eq(E.suggestStops(S, '터미널')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, ' 남해 공용 ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, '  '), []);
+  });
+  test('suggestStops typo/chosung', function () {
+    eq(E.suggestStops(S, '남해공용터미날')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, 'ㄴㅎㄱㅇㅌㅁㄴ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, 'ㅅㅈ').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+  });
+  test('suggestStops same name places and limit', function () {
+    eq(E.suggestStops(S, '대곡').map(function (r) { return r.stop.id; }), ['대곡(고현)', '대곡(창선)']);
+    eq(E.suggestStops(S, '상', 1).length, 1);
+  });
+
+  test('suggestStops ranks each stop once and keeps the original match', function () {
+    var stops = [
+      { id: 'typo', name: 'AX', aliases: [] },
+      { id: 'alias', name: '집', aliases: ['동 A·b 역', 'AB'], located: false },
+      { id: 'contains', name: 'xAB', aliases: ['ab'] },
+      { id: 'prefix', name: 'A ·B 정류장', aliases: [] }
+    ];
+    eq(E.suggestStops(stops, ' a·\tB ').map(function (r) { return [r.stop.id, r.matched]; }),
+       [['prefix', 'A ·B 정류장'], ['contains', 'xAB'], ['alias', '동 A·b 역'], ['typo', 'AX']]);
+    eq(E.suggestStops(stops, ' · '), []);
+    eq(E.suggestStops(stops, '짚'), []);
+  });
+
+  test('suggestStops checks initials across punctuation and edits only names', function () {
+    eq(E.suggestStops(S, 'ㄱㄱㅎ')[0].matched, '대곡(고현)');
+    eq(E.suggestStops(S, '상중주')[0].matched, '상주');
+    eq(E.suggestStops(S, '상주학교')[0].matched, '상주중학교');
+    eq(E.suggestStops(S, '터미날'), []);
+    eq(E.suggestStops(S, '주상'), []);
+  });
+
+  test('suggestStops puts aliases before initials and initials before typos', function () {
+    var stops = [
+      { id: 'typo', name: 'ㄷㅎ', aliases: [] },
+      { id: 'initials', name: '대1(A)곡', aliases: [] },
+      { id: 'alias', name: '대곡사거리', aliases: ['ㄷ·ㄱ'] }
+    ];
+    eq(E.suggestStops(stops, 'ㄷㄱ').map(function (r) { return r.matched; }),
+       ['ㄷ·ㄱ', '대1(A)곡', 'ㄷㅎ']);
+  });
+
+  test('suggestStops defaults to six after sorting', function () {
+    var stops = ['역사', '역바', '역마', '역라', '역다', '역나', '역가'].map(function (name) {
+      return { id: name, name: name, aliases: [name] };
+    });
+    eq(E.suggestStops(stops, '역').map(function (r) { return r.stop.name; }),
+       ['역가', '역나', '역다', '역라', '역마', '역바']);
+  });
+
   function locatedStop(id, lat, lng) {
     return { id: id, aliases: [id], lat: lat, lng: lng, located: true };
   }

@@ -36,6 +36,70 @@
     return index;
   }
 
+  function stopSearchText(text) {
+    return text.trim().replace(/[\s·]/g, '').replace(/[A-Z]/g, function (letter) {
+      return letter.toLowerCase();
+    });
+  }
+
+  function hangulInitials(name) {
+    var initials = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+    var result = '';
+    for (var i = 0; i < name.length; i++) {
+      var code = name.charCodeAt(i);
+      if (code >= 0xAC00 && code <= 0xD7A3) result += initials[Math.floor((code - 0xAC00) / 588)];
+    }
+    return result;
+  }
+
+  // After the first mismatch, one replacement or one skipped character must suffice.
+  function oneEditApart(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    var i = 0;
+    while (i < a.length && a[i] === b[i]) i++;
+    if (i === a.length && i === b.length) return false;
+    var j = i;
+    if (a.length >= b.length) i++;
+    if (b.length >= a.length) j++;
+    return a.slice(i).join('') === b.slice(j).join('');
+  }
+
+  function suggestStops(stops, query, limit) {
+    var text = stopSearchText(query);
+    if (!text) return [];
+    if (limit === undefined) limit = 6;
+    var chars = Array.from(text);
+    var consonants = /^[ㄱ-ㅎ]+$/.test(text);
+    var seen = new Set();
+    var matches = [];
+    stops.forEach(function (stop) {
+      if (seen.has(stop.id)) return;
+      var name = stopSearchText(stop.name);
+      var matched = stop.name;
+      var score;
+      if (name.startsWith(text)) score = 0;
+      else if (name.includes(text)) score = 1;
+      else {
+        var alias = stop.aliases.find(function (value) { return stopSearchText(value).includes(text); });
+        if (alias) {
+          score = 2;
+          matched = alias;
+        } else if (consonants && hangulInitials(name).includes(text)) score = 3;
+        else if (chars.length >= 2 && oneEditApart(chars, Array.from(name))) score = 4;
+        else return;
+      }
+      seen.add(stop.id);
+      matches.push({ stop: stop, matched: matched, score: score });
+    });
+    matches.sort(function (a, b) {
+      return a.score - b.score || a.stop.name.length - b.stop.name.length ||
+        a.stop.name.localeCompare(b.stop.name, 'ko');
+    });
+    return matches.slice(0, limit).map(function (match) {
+      return { stop: match.stop, matched: match.matched };
+    });
+  }
+
   function distanceKm(a, b) {
     var radians = Math.PI / 180;
     var dLat = (b.lat - a.lat) * radians;
@@ -301,6 +365,7 @@
     toMin: toMin,
     fmt: fmt,
     indexStopsByName: indexStopsByName,
+    suggestStops: suggestStops,
     distanceKm: distanceKm,
     formatDistance: formatDistance,
     nearestStop: nearestStop,

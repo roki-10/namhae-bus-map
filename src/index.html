@@ -47,7 +47,7 @@
   button { cursor: pointer; font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; }
   button:enabled:hover, button:enabled:active { background: var(--accent-soft); color: var(--fg); border-color: var(--accent); }
   button:disabled { color: var(--muted); cursor: wait; }
-  input { width: 100%; caret-color: var(--accent); }
+  input { justify-self: stretch; caret-color: var(--accent); }
   input::placeholder { color: var(--muted); opacity: 1; }
   #departure-time, .time { font-variant-numeric: tabular-nums; }
   .notice, .muted, .estimated, #result-count, .journey-duration, .journey-notes, .sources, .popup-lines { color: var(--muted); }
@@ -59,12 +59,21 @@
   .app, .groups, dialog[open] { gap: var(--gap-out); }
   .app { width: min(100%, 44rem); padding-block: var(--pad) var(--gap-out); }
   .inset { padding-inline: var(--pad); }
+  /* Suggestion rows supply their own inset so their text lines up with the labels. */
+  header > :not(#planner), #planner > :not(.field), .field > label, .field > input { margin-inline: var(--pad); }
   .title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-in); }
   .icon { display: grid; place-items: center; min-width: 44px; padding: 0; font-size: var(--font-title); }
   #summary { font-weight: 700; }
   #toggle-planner, #swap-stops, #time-now, #fit-map, #directions { justify-self: start; }
   #toggle-planner, #time-now { color: var(--accent); }
   .field label, .direct-label { font-weight: 700; }
+  [role="option"] {
+    min-height: 44px; padding: var(--pad); cursor: pointer;
+    background: var(--surface); color: var(--fg);
+  }
+  [role="option"]:hover, [role="option"][aria-selected="true"] {
+    background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px;
+  }
   .segments { display: grid; grid-template-columns: 4fr 5fr 2.5fr; }
   .segments button { border-radius: 0; padding: var(--gap-in); }
   .segments button + button { border-left: 0; }
@@ -151,7 +160,7 @@
 </style>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet">
 <main id="bus-app" class="app" lang="ko">
-  <header class="stack inset">
+  <header class="stack">
     <div class="title-row">
       <h1>남해 버스</h1>
       <button id="open-settings" class="icon" type="button" aria-label="설정" aria-haspopup="dialog" aria-controls="settings">⚙</button>
@@ -162,14 +171,17 @@
       <button id="locate-me" type="button" hidden>📍 내 위치에서 출발</button>
       <div id="from-field" class="field">
         <label for="from-stop">출발 정류장</label>
-        <input id="from-stop" list="stop-options" value="남해공용터미널" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done">
+        <input id="from-stop" role="combobox" aria-expanded="false" aria-controls="from-suggest" aria-autocomplete="list"
+          value="남해공용터미널" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done">
+        <div id="from-suggest" class="stack" role="listbox" aria-label="출발 정류장 추천" hidden></div>
       </div>
       <a id="directions" target="_blank" rel="noopener" hidden>카카오맵에서 출발 정류장까지 길찾기</a>
       <div id="to-field" class="field">
         <label for="to-stop">도착 정류장</label>
-        <input id="to-stop" list="stop-options" value="상주" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done">
+        <input id="to-stop" role="combobox" aria-expanded="false" aria-controls="to-suggest" aria-autocomplete="list"
+          value="상주" placeholder="정류장 이름 검색" autocomplete="off" enterkeyhint="done">
+        <div id="to-suggest" class="stack" role="listbox" aria-label="도착 정류장 추천" hidden></div>
       </div>
-      <datalist id="stop-options"></datalist>
       <button id="swap-stops" class="icon" type="button" aria-label="출발과 도착 바꾸기">⇅</button>
       <div class="field">
         <label for="departure-time">출발 시각 · 한국 시간</label>

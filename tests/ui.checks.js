@@ -21,6 +21,15 @@
     assert(actual === expected, label + ': expected ' + expected + ', got ' + actual);
   }
 
+  function typeStop(input, value) {
+    input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function press(input, key) {
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: key, bubbles: true, cancelable: true }));
+  }
+
   function checkPage(name) {
     pages.forEach(function (page) {
       eq(byId(page).hidden, page !== name, page + ' hidden');
@@ -52,6 +61,10 @@
       checkPage(page);
       check(page);
     });
+    var from = byId('from-stop');
+    typeStop(from, from.value);
+    check('suggestions');
+    press(from, 'Escape');
     var originalHash = location.hash;
     byId('open-settings').click();
     assert(visible(byId('settings')), 'settings did not open');
@@ -116,7 +129,7 @@
 
   test('ui: tap targets', function () {
     checkLayouts(function (page) {
-      document.querySelectorAll('button, a, [role="tab"]').forEach(function (node) {
+      document.querySelectorAll('button, a, [role="tab"], [role="option"]').forEach(function (node) {
         if (!visible(node)) return;
         var height = node.getBoundingClientRect().height;
         assert(height >= 44, page + ' ' + (node.id || node.textContent) + ' height ' + height);
@@ -141,6 +154,100 @@
         });
       });
     });
+  });
+
+  test('ui: suggestions show similar stops', function () {
+    toggle().click();
+    var input = byId('to-stop');
+    var list = byId('to-suggest');
+    typeStop(input, '상주');
+    assert(list && visible(list), 'destination suggestions did not open');
+    eq(input.getAttribute('role'), 'combobox', 'destination role');
+    eq(input.getAttribute('aria-controls'), list.id, 'destination controls');
+    eq(input.getAttribute('aria-expanded'), 'true', 'destination expanded');
+    eq(list.getAttribute('role'), 'listbox', 'destination list role');
+    var options = list.querySelectorAll('[role="option"]');
+    assert(options.length >= 1 && options.length <= 6, 'option count ' + options.length);
+    assert(options[0].firstElementChild.textContent.startsWith('상주'), 'first suggestion name');
+    eq(options[0].lastElementChild.textContent, '상주·미조선', 'first suggestion lines');
+    var left = byId('summary').getBoundingClientRect().left;
+    eq(options[0].firstElementChild.getBoundingClientRect().left, left, 'stop name left edge');
+    eq(options[0].lastElementChild.getBoundingClientRect().left, left, 'route names left edge');
+    assert(list.getBoundingClientRect().top >= input.getBoundingClientRect().bottom, 'list above field');
+    assert(byId('swap-stops').getBoundingClientRect().top >= list.getBoundingClientRect().bottom,
+      'list covers next control');
+    byId('summary').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    eq(visible(list), false, 'outside press closes suggestions');
+    eq(input.getAttribute('aria-expanded'), 'false', 'destination collapsed');
+  });
+
+  test('ui: pick suggestion', function () {
+    app.setStops('남해공용터미널', '지족');
+    toggle().click();
+    var input = byId('to-stop');
+    var list = byId('to-suggest');
+    typeStop(input, '상 주');
+    var before = byId('now').textContent;
+    var first = list.querySelector('[role="option"]');
+    var name = first.firstElementChild.textContent;
+    first.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    assert(visible(list), 'press inside list closed it before click');
+    first.click();
+    eq(input.value, name, 'picked destination');
+    eq(visible(list), false, 'list after pick');
+    eq(byId('summary').textContent, '남해공용터미널 → 상주', 'picked summary');
+    assert(byId('now').textContent !== before, 'current results did not change');
+  });
+
+  test('ui: keyboard suggestion', function () {
+    app.setStops('지족', '상주');
+    toggle().click();
+    var input = byId('from-stop');
+    var list = byId('from-suggest');
+    input.focus();
+    typeStop(input, '남해공용');
+    assert(list && visible(list), 'origin suggestions did not open');
+    eq(input.getAttribute('role'), 'combobox', 'origin role');
+    eq(input.getAttribute('aria-controls'), list.id, 'origin controls');
+    eq(list.getAttribute('role'), 'listbox', 'origin list role');
+    var first = list.querySelector('[role="option"]');
+    press(input, 'ArrowDown');
+    eq(byId(input.getAttribute('aria-activedescendant')), first, 'active option');
+    eq(first.getAttribute('aria-selected'), 'true', 'selected option');
+    press(input, 'Enter');
+    eq(input.value, '남해공용터미널', 'picked origin');
+    eq(byId('summary').textContent, '남해공용터미널 → 상주', 'keyboard summary');
+    eq(visible(list), false, 'list after Enter');
+    typeStop(input, '대곡');
+    press(input, 'ArrowDown');
+    press(input, 'ArrowDown');
+    eq(byId(input.getAttribute('aria-activedescendant')), list.children[1], 'moved down');
+    press(input, 'ArrowUp');
+    eq(byId(input.getAttribute('aria-activedescendant')), list.firstElementChild, 'moved back up');
+    press(input, 'Escape');
+    eq(visible(list), false, 'list after Escape');
+    eq(input.getAttribute('aria-expanded'), 'false', 'origin collapsed');
+    assert(!input.getAttribute('aria-activedescendant'), 'stale active option');
+  });
+
+  test('ui: no suggestion message', function () {
+    toggle().click();
+    var input = byId('to-stop');
+    var list = byId('to-suggest');
+    typeStop(input, 'ㅋㅋㅋㅋ');
+    assert(visible(list), 'missing no-match message');
+    eq(list.textContent, '비슷한 정류장이 없어요', 'no-match message');
+    eq(list.querySelectorAll('[role="option"]').length, 0, 'no-match option count');
+    press(input, 'ArrowDown');
+    press(input, 'Enter');
+    eq(input.value, 'ㅋㅋㅋㅋ', 'no-match text cannot be picked');
+    assert(!input.getAttribute('aria-activedescendant'), 'active no-match message');
+    typeStop(input, '');
+    eq(visible(list), false, 'cleared field');
+  });
+
+  test('ui: no datalist', function () {
+    eq(document.querySelector('datalist, input[list]'), null, 'native suggestions');
   });
 
   async function run() {
