@@ -12,6 +12,8 @@
 
 ## Global Constraints
 
+> **2026-12-23 전체 검토 뒤 바뀐 것**: 데이터 형식(`meta.through`, 안내의 `through`), 갈아타기 규칙, 예전 글자 크기 `larger`, 위치 `maximumAge`는 아래 줄과 작업 본문 대신 `docs/superpowers/specs/2026-12-21-namhae-bus-phone-screen-design.md` 14절을 따른다.
+
 - 데이터 형식은 바꾸지 않는다: `patterns: {id: {route, line, color, stops}}`, `trips: [{pattern, times}]`(`times`는 정류장과 1:1, `"HH:MM"` 또는 `null`), `meta: {sources, contact, notes}`.
 - 새 노선 이름(정확히): `설천선`, `남면선`, `서면선`, `고현선`, `은점·미조선`(가운뎃점 U+00B7). 기존 패턴의 `line`(`상주·미조선`, `창선선`)은 그대로 둔다.
 - `meta.sources`는 군청 페이지 순서로 8개다(노선 · revision · 파일): 설천선 `2025.12.22` `bus_time_img001_20251222.jpg` · 남면선 `2025.10` `bus_time_img002_202510.jpg` · 서면선 `2025.10` `bus_time_img003_202510.jpg` · 고현선 `2025.10` `bus_time_img004_202510.jpg` · 상주·미조선 `2025.12` `bus_time_img005_202512.jpg` · 은점·미조선 `2025.10` `bus_time_img006_202510.jpg` · 창선선-1 `2026.08` `bus_time_img007_202608.jpg` · 창선선-2 `2025.10` `bus_time_img008_202510.jpg`. url은 `https://www.namhae.go.kr/tour/_res/tour/img/sub/<파일>`.
