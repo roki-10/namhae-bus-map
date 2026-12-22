@@ -455,7 +455,7 @@
     var request = ++locationRequest;
     var byRider = !locatingOnOpen && !locatingOnReturn;
     // Native disabled would discard focus before a denial can redirect it.
-    locateButton.setAttribute('aria-disabled', 'true');
+    if (!locatingOnReturn) locateButton.setAttribute('aria-disabled', 'true');
     updateLocationIcon();
     if (locatingOnOpen) {
       // The browser timeout excludes time spent waiting for permission. Show
@@ -559,7 +559,7 @@
 
   function notesFor(journey) {
     return data.timetables.meta.notes.filter(function (note) {
-      if (journey.through && note.through) return false;
+      if (journey.legs.length > 1 && note.through) return false;
       var noteStop = index.stopsByName[note.stop] || index.stopsById[note.stop];
       var stopId = noteStop ? noteStop.id : null;
       if (note.pattern !== null) {
@@ -680,7 +680,7 @@
   }
 
   function afterLoad() {
-    if (timetable.hidden || locatingOnOpen || riderInteracted) return;
+    if (timetable.hidden || !planner.hidden || locatingOnOpen || riderInteracted) return;
     timetableScrollPending = true;
     scrollToNextBus();
   }
@@ -761,8 +761,8 @@
       else if (stop.approx) approximate.push(stop.name);
     });
     var messages = [];
-    if (missing.length) messages.push(missing.join('·') + ': 위치를 아직 몰라요');
-    if (approximate.length) messages.push(approximate.join('·') + ': 정확한 위치를 아직 몰라요');
+    if (missing.length) messages.push(missing.join(', ') + ': 위치를 아직 몰라요');
+    if (approximate.length) messages.push(approximate.join(', ') + ': 정확한 위치를 아직 몰라요');
     notice('selection-notice', messages.join(' '));
     if (!from || !to) {
       if (!from && locatingOnOpen) showResultStatus('위치 확인 중');
@@ -1252,7 +1252,7 @@
       return;
     }
     if (!timeEdited) refresh();
-    if (away >= 3 * 60000 && locationDistance && !locateButton.hasAttribute('aria-disabled')) {
+    if (away >= 3 * 60000 && locationDistance && !locatingOnReturn && !locateButton.hasAttribute('aria-disabled')) {
       requestLocation('return');
     }
   });

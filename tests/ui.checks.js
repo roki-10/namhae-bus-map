@@ -1184,6 +1184,16 @@
     }
   });
 
+  test('ui: real transfer at 지족 never tells the rider to stay on board', function () {
+    app.setClock(function () { return '12:20'; });
+    app.setStops('대방사거리', '가인포');
+    var card = currentCards()[0];
+    assert(card.querySelector('.journey-times').textContent.startsWith('12:20 출발'), '12:20 departure');
+    assert(card.textContent.includes('지족 환승'), 'change at 지족');
+    eq(card.querySelectorAll('.badge')[1].textContent, '601', 'next bus');
+    assert(!card.textContent.includes('갈아타지 않아도 돼요'), 'misleading number-change note');
+  });
+
   test('ui: transfer lines and notes', function () {
     app.setStops('남해공용터미널', '수산');
     var lines = currentCards()[0].querySelectorAll('.journey-route');
@@ -1478,7 +1488,15 @@
       app.locationFailed();
       eq(calls.length, 1, 'pending scroll');
       eq(calls[0].status, '', 'remove locating status before centring');
+      calls.length = 0;
+      app.startup(pending);
+      app.useLocation({ lat: 37.5665, lng: 126.978 });
+      assert(visible(byId('planner')) && visible(byId('location-warning')), 'far location opens planner');
+      assert(byId('timetable-list').querySelector('.journey:not(.past)'), 'saved route has a next bus');
+      app.afterLoad();
+      eq(calls.length, 0, 'keep the open planner and warning in view');
       app.startup(timedOut);
+      assert(byId('planner').hidden, 'saved route closes planner');
       calls.length = 0;
       app.afterLoad();
       eq(calls.length, 1, 'restore after fragment scroll');
@@ -1661,6 +1679,10 @@
     app.setStops('남해공용터미널', '미조·사항');
     assert(byId('planner').hidden && visible(byId('selection-notice')), 'unlocated stop notice hidden');
     eq(byId('selection-notice').textContent, '미조·사항: 위치를 아직 몰라요', 'unlocated stop');
+    app.setStops('미조·사항', '고잔');
+    eq(byId('selection-notice').textContent, '미조·사항, 고잔: 위치를 아직 몰라요', 'two unlocated stops');
+    app.setStops('상가', '삼동면사무소(030번)');
+    eq(byId('selection-notice').textContent, '상가, 삼동면사무소(030번): 정확한 위치를 아직 몰라요', 'two approximate stops');
     app.setStops('남해공용터미널', '상주');
     eq(visible(byId('selection-notice')), false, 'stale unlocated stop notice');
   });
@@ -1877,9 +1899,9 @@
     eq(calls[1].options.enableHighAccuracy, true, 'return accuracy');
     var button = byId('locate-me');
     assert(!button.querySelector('.busy'), 'moving pin on return');
-    button.click();
+    assert(!button.hasAttribute('aria-disabled'), 'quiet request must leave locate available');
     away(180000);
-    eq(calls.length, 2, 'duplicate request');
+    eq(calls.length, 2, 'duplicate quiet request');
     calls[1].ok(position(timetableIndex.stopsById['이동']));
     eq(byId('summary').textContent, '이동(약 10m) 출발 · 남해공용터미널 도착', 'updated departure');
     eq(localStorage.getItem(fromKey), '지족', 'manual departure preserved');
@@ -1902,6 +1924,33 @@
     away(180000);
     eq(calls.length, 4, 'no request for a chosen departure');
     eq(byId('from-stop').value, '지족', 'choice beats late reply');
+  }));
+
+  test('ui: locate press supersedes a quiet return request', withVisibility(function (away) {
+    var calls = [];
+    localStorage.setItem(toKey, '남해공용터미널');
+    app.startup({ geolocation: { getCurrentPosition: function (ok, fail, options) {
+      calls.push({ ok: ok, fail: fail, options: options });
+    } } });
+    calls[0].ok(position(sangju));
+    toggle().click();
+    var button = byId('locate-me');
+    away(180000);
+    eq(calls.length, 2, 'quiet return request');
+    button.click();
+    eq(calls.length, 3, 'rider starts a fresh request');
+    eq(calls[2].options.maximumAge, 0, 'fresh position');
+    assert(button.querySelector('.busy'), 'busy pin for rider request');
+    button.click();
+    eq(calls.length, 3, 'ignore a second rider press');
+    calls[2].fail({ code: 3 });
+    var warning = byId('location-warning');
+    eq(warning.textContent, failureMessage, 'rider failure');
+    assert(visible(warning) && !button.querySelector('.busy'), 'failure ends busy state');
+    var summary = byId('summary').textContent;
+    calls[1].ok(position(timetableIndex.stopsById['이동']));
+    eq(byId('summary').textContent, summary, 'stale reply changed departure');
+    eq(warning.textContent, failureMessage, 'stale reply cleared warning');
   }));
 
   test('ui: long return reloads only with a controller', withVisibility(function (away) {

@@ -107,7 +107,8 @@
   }
 
   function suggestStops(stops, query, limit) {
-    var text = stopSearchText(query);
+    // Riders also spell 터미널 as 터미날 or leave 공용 out of the terminal name.
+    var text = stopSearchText(query).replace(/터미날/g, '터미널').replace(/^남해터/, '남해공용터');
     if (!text) return [];
     if (limit === undefined) limit = 6;
     var chars = Array.from(text);

@@ -44,6 +44,14 @@
     eq(E.suggestStops(S, ' 남해 공용 ')[0].stop.id, '남해공용터미널');
     eq(E.suggestStops(S, '  '), []);
   });
+  test('suggestStops finds everyday names for 남해공용터미널', function () {
+    var stops = window.NAMHAE_DATA.stops;
+    ['터미날', '공용터미날', '남해공용터미날', '남해터', '남해터미널', '남해터미날'].forEach(function (query) {
+      var first = E.suggestStops(stops, query)[0];
+      eq([query, first && first.stop.id], [query, '남해공용터미널']);
+    });
+    eq(E.suggestStops(stops, '터미칼'), []);
+  });
   test('suggestStops typo/chosung', function () {
     eq(E.suggestStops(S, '남해공용터미날')[0].stop.id, '남해공용터미널');
     eq(E.suggestStops(S, 'ㄴㅎㄱㅇㅌㅁㄴ')[0].stop.id, '남해공용터미널');
@@ -140,7 +148,7 @@
     eq(E.suggestStops(S, 'ㄱㄱㅎ')[0].matched, '대곡(고현)');
     eq(E.suggestStops(S, '상중주')[0].matched, '상주');
     eq(E.suggestStops(S, '상주학교')[0].matched, '상주중학교');
-    eq(E.suggestStops(S, '터미날'), []);
+    eq(E.suggestStops(S, '터미날')[0].matched, '남해공용터미널');
     eq(E.suggestStops(S, '터미너')[0].matched, '남해공용터미널');
     eq(E.suggestStops(S, '터미칼'), []);
     eq(E.suggestStops(S, '주상'), []);
