@@ -305,6 +305,76 @@
     await first.done();
   });
 
+  test('ui: worker waits for a complete body when a page is saved', async function () {
+    var sendHeaders;
+    var worker = fakeWorker(function () {
+      return new Promise(function (resolve) { sendHeaders = resolve; });
+    });
+    // A pending native stream read pauses headless Chrome's virtual clock.
+    // Each clone observes the same body promise, settled by the check.
+    function pageResponse(url, body) {
+      return {
+        ok: true, status: 200, type: 'basic', url: url, body: body,
+        clone: function () { return pageResponse(url, body); },
+        arrayBuffer: async function () { return new TextEncoder().encode(await body).buffer; },
+        text: function () { return body; }
+      };
+    }
+
+    function startPage(event) {
+      var page = {};
+      var body = new Promise(function (resolve, reject) {
+        page.complete = resolve;
+        page.fail = reject;
+      });
+      page.response = pageResponse(event.request.url, body);
+      sendHeaders(page.response);
+      return page;
+    }
+
+    var saved = pageResponse(worker.index, Promise.resolve('saved page'));
+    worker.entries.set(worker.index, saved);
+    var stalled = worker.load('./');
+    await worker.advance(1500);
+    var page = startPage(stalled);
+    await worker.advance(1499);
+    eq(stalled.answer, undefined, 'returned a partial page before 3 seconds');
+    await worker.advance(1);
+    eq(stalled.answer, saved, 'headers restarted the 3 second limit');
+    eq(worker.entries.get(worker.index), saved, 'stored an incomplete page');
+    page.complete('first half and second half');
+    await stalled.done();
+    var updated = worker.entries.get(worker.index);
+    eq(await updated.clone().text(), 'first half and second half', 'late complete page missing');
+
+    var broken = worker.load('./');
+    page = startPage(broken);
+    await worker.advance(100);
+    page.fail(new Error('connection lost'));
+    await worker.advance(0);
+    eq(broken.answer, updated, 'broken body did not fall back immediately');
+    await broken.done();
+    eq(worker.entries.get(worker.index), updated, 'broken body replaced saved page');
+
+    var quick = worker.load('./');
+    page = startPage(quick);
+    await worker.advance(100);
+    page.complete('delivered in time');
+    await quick.done();
+    await worker.advance(0);
+    eq(quick.answer, page.response, 'complete body did not win before the deadline');
+    eq(await quick.answer.text(), 'delivered in time', 'fresh body unreadable');
+
+    worker.entries.clear();
+    var first = worker.load('./');
+    page = startPage(first);
+    await worker.advance(0);
+    eq(first.answer, page.response, 'first load waited for a complete body');
+    page.complete('first visit');
+    eq(await first.answer.text(), 'first visit', 'first load body unreadable');
+    await first.done();
+  });
+
   test('ui: worker leaves other origins and posts alone', function () {
     var calls = 0;
     var worker = fakeWorker(function () { calls++; });

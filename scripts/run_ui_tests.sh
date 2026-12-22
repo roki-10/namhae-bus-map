@@ -25,10 +25,14 @@ else
 fi
 URL="file:///$(printf '%s' "${WIN_ROOT#/}" | sed 's/ /%20/g')/build/ui-test.html"
 
-DOM="$("$CHROME" --headless=new --disable-gpu --no-first-run \
+DOM="$(timeout 120s "$CHROME" --headless=new --disable-gpu --no-first-run \
   --window-size=360,800 --virtual-time-budget=90000 \
   --user-data-dir="$WIN_PROFILE" --dump-dom "$URL" 2>/dev/null)" || {
-  echo "FAIL Chrome: could not load test page"
+  if [ "$?" -eq 124 ]; then
+    echo "FAIL Chrome: no result within 120 seconds"
+  else
+    echo "FAIL Chrome: could not load test page"
+  fi
   exit 1
 }
 

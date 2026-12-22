@@ -35,7 +35,14 @@ async function networkFirst(event, url) {
   const key = cacheKey(request, url);
   const cache = caches.open(CACHE_NAME);
   const saved = cache.then(store => store.match(key)).catch(() => null);
-  const network = fetch(request).catch(() => null);
+  const network = fetch(request).then(async response => {
+    // Headers can arrive long before the last byte. Read a clone so the original
+    // stays usable, and let a first visit stream immediately when there is no backup.
+    if (response.ok && response.body && await saved) {
+      await response.clone().arrayBuffer();
+    }
+    return response;
+  }).catch(() => null);
 
   // Keep the fetch and cache write alive even if the saved page wins the race.
   event.waitUntil(network.then(response => {

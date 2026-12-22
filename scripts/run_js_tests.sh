@@ -27,9 +27,14 @@ else
   WIN_PROFILE="$PROFILE_DIR"
 fi
 
-DOM="$("$CHROME" --headless=new --disable-gpu --no-first-run \
+DOM="$(timeout 120s "$CHROME" --headless=new --disable-gpu --no-first-run \
   --user-data-dir="$WIN_PROFILE" --dump-dom "$URL" 2>/dev/null)"
+CHROME_STATUS=$?
 rm -rf "$PROFILE_DIR"
+if [ "$CHROME_STATUS" -eq 124 ]; then
+  echo "FAIL Chrome: no result within 120 seconds"
+  exit 1
+fi
 
 RESULT="$(printf '%s' "$DOM" | tr -d '\r' \
   | sed -n 's/.*<div id="result">\([^<]*\)<\/div>.*/\1/p' | head -n 1)"
