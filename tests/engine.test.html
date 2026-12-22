@@ -49,6 +49,28 @@
     eq(E.suggestStops(S, 'ㄴㅎㄱㅇㅌㅁㄴ')[0].stop.id, '남해공용터미널');
     eq(E.suggestStops(S, 'ㅅㅈ').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
   });
+  test('suggestStops chosung subsequence', function () {
+    eq(E.suggestStops(S, 'ㄴㅎㅌ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, 'ㅅㅈ').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+    var stops = ['남해공터', '옛남해공터', '남터해', '남해터미널', 'ㄴㅎㅋ'].map(function (name) {
+      return { id: name, name: name, aliases: [] };
+    });
+    eq(E.suggestStops(stops, 'ㄴㅎㅌ').map(function (r) { return r.matched; }),
+       ['남해터미널', '남해공터', 'ㄴㅎㅋ']);
+  });
+  test('suggestStops composing syllable', function () {
+    eq(E.suggestStops(S, '남해공ㅇ')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, '남해공요')[0].stop.id, '남해공용터미널');
+    eq(E.suggestStops(S, '상ㅈ').map(function (r) { return r.stop.id; }), ['상주', '상주중학교']);
+    eq(E.suggestStops(S, '대곡(고')[0].stop.id, '대곡(고현)');
+    var stops = [
+      { id: 'alias', name: '역', aliases: ['해공요'] },
+      { id: 'contains', name: '남해공용', aliases: [] },
+      { id: 'prefix', name: '해공용터미널', aliases: [] }
+    ];
+    eq(E.suggestStops(stops, ' 해·공 요 ').map(function (r) { return r.stop.id; }),
+       ['prefix', 'contains', 'alias']);
+  });
   test('suggestStops same name places and limit', function () {
     eq(E.suggestStops(S, '대곡').map(function (r) { return r.stop.id; }), ['대곡(고현)', '대곡(창선)']);
     eq(E.suggestStops(S, '상', 1).length, 1);
@@ -64,14 +86,16 @@
     eq(E.suggestStops(stops, ' a·\tB ').map(function (r) { return [r.stop.id, r.matched]; }),
        [['prefix', 'A ·B 정류장'], ['contains', 'xAB'], ['alias', '동 A·b 역'], ['typo', 'AX']]);
     eq(E.suggestStops(stops, ' · '), []);
-    eq(E.suggestStops(stops, '짚'), []);
+    eq(E.suggestStops(stops, '짚').map(function (r) { return r.matched; }), ['집', 'A ·B 정류장']);
+    eq(E.suggestStops(stops, '봄'), []);
   });
 
   test('suggestStops checks initials across punctuation and edits only names', function () {
     eq(E.suggestStops(S, 'ㄱㄱㅎ')[0].matched, '대곡(고현)');
     eq(E.suggestStops(S, '상중주')[0].matched, '상주');
     eq(E.suggestStops(S, '상주학교')[0].matched, '상주중학교');
-    eq(E.suggestStops(S, '터미날'), []);
+    eq(E.suggestStops(S, '터미날')[0].matched, '남해공용터미널');
+    eq(E.suggestStops(S, '터미칼'), []);
     eq(E.suggestStops(S, '주상'), []);
   });
 

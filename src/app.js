@@ -694,10 +694,12 @@
   window.addEventListener('hashchange', showHashPage);
   planner.addEventListener('submit', function (event) { event.preventDefault(); });
   [fromInput, toInput].forEach(function (input) {
-    input.addEventListener('input', function () {
+    function updateStopInput() {
       stopsChanged(input);
       showSuggestions(input);
-    });
+    }
+    input.addEventListener('input', updateStopInput);
+    input.addEventListener('compositionend', updateStopInput);
     input.addEventListener('change', function () { stopsChanged(input); });
     input.addEventListener('keydown', suggestionKeydown);
   });

@@ -181,6 +181,21 @@
     eq(input.getAttribute('aria-expanded'), 'false', 'destination collapsed');
   });
 
+  test('ui: composing input keeps suggestions', function () {
+    toggle().click();
+    var input = byId('to-stop');
+    var list = byId('to-suggest');
+    input.value = '남해공ㅇ';
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+    var options = list.querySelectorAll('[role="option"]');
+    assert(visible(list) && options.length > 0, 'no options during composition');
+    assert(!list.textContent.includes('비슷한 정류장이 없어요'), 'no-match message during composition');
+    assert(options[0].firstElementChild.textContent.startsWith('남해공용터미널'), 'composing destination');
+    input.value = '상주';
+    input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+    eq(list.querySelector('[role="option"]').firstElementChild.textContent, '상주', 'committed destination');
+  });
+
   test('ui: pick suggestion', function () {
     app.setStops('남해공용터미널', '지족');
     toggle().click();

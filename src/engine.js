@@ -42,14 +42,35 @@
     });
   }
 
-  function hangulInitials(name) {
+  function syllableInitial(character) {
     var initials = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+    var code = character.charCodeAt(0);
+    if (code < 0xAC00 || code > 0xD7A3) return '';
+    return initials[Math.floor((code - 0xAC00) / 588)];
+  }
+
+  function hangulInitials(name) {
     var result = '';
-    for (var i = 0; i < name.length; i++) {
-      var code = name.charCodeAt(i);
-      if (code >= 0xAC00 && code <= 0xD7A3) result += initials[Math.floor((code - 0xAC00) / 588)];
-    }
+    for (var i = 0; i < name.length; i++) result += syllableInitial(name[i]);
     return result;
+  }
+
+  function initialSubsequence(initials, text) {
+    if (initials[0] !== text[0]) return false;
+    var next = 1;
+    for (var i = 1; i < initials.length && next < text.length; i++) {
+      if (initials[i] === text[next]) next++;
+    }
+    return next === text.length;
+  }
+
+  // Only the final syllable may still be changing as the user types.
+  function composingPosition(name, stem, initial) {
+    if (!initial) return -1;
+    for (var i = 0; i + stem.length < name.length; i++) {
+      if (name.startsWith(stem, i) && syllableInitial(name[i + stem.length]) === initial) return i;
+    }
+    return -1;
   }
 
   // After the first mismatch, one replacement or one skipped character must suffice.
@@ -69,22 +90,28 @@
     if (!text) return [];
     if (limit === undefined) limit = 6;
     var chars = Array.from(text);
+    var last = chars[chars.length - 1];
+    var initial = /^[ㄱ-ㅎ]$/.test(last) ? last : syllableInitial(last);
+    var stem = text.slice(0, -1);
     var consonants = /^[ㄱ-ㅎ]+$/.test(text);
     var seen = new Set();
     var matches = [];
     stops.forEach(function (stop) {
       if (seen.has(stop.id)) return;
       var name = stopSearchText(stop.name);
+      var composing = composingPosition(name, stem, initial);
       var matched = stop.name;
       var score;
-      if (name.startsWith(text)) score = 0;
-      else if (name.includes(text)) score = 1;
+      if (name.startsWith(text) || composing === 0) score = 0;
+      else if (name.includes(text) || composing > 0) score = 1;
       else {
         var alias = stop.aliases.find(function (value) { return stopSearchText(value).includes(text); });
+        var initials = consonants ? hangulInitials(name) : '';
         if (alias) {
           score = 2;
           matched = alias;
-        } else if (consonants && hangulInitials(name).includes(text)) score = 3;
+        } else if (initials.includes(text)) score = 3;
+        else if (initialSubsequence(initials, text)) score = 3.5;
         else if (chars.length >= 2 && oneEditApart(chars, Array.from(name))) score = 4;
         else return;
       }
