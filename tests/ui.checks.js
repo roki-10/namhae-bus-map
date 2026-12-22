@@ -15,6 +15,7 @@
   var fromKey = 'namhae-bus.lastFrom';
   var toKey = 'namhae-bus.lastTo';
   var recentKey = 'namhae-bus.recentTo';
+  var homeHintKey = 'namhae-bus.homeHintDismissed';
   var result = document.createElement('div');
   result.id = 'ui-result';
   document.body.appendChild(result);
@@ -147,6 +148,38 @@
     localStorage.setItem(fontKey, 'larger');
     app.startup(denied);
     eq(getComputedStyle(root).fontSize, '16px', 'invalid saved size');
+  });
+
+  test('ui: home hint rules', function () {
+    ['iPhone', 'iPad', 'iPod'].forEach(function (device) {
+      eq(app.homeHintNeeded({ userAgent: 'Mozilla/5.0 (' + device + ')', standalone: false, dismissed: false }),
+        true, device + ' browser');
+    });
+    eq(app.homeHintNeeded({ userAgent: 'Android', standalone: false, dismissed: false }), false, 'Android');
+    eq(app.homeHintNeeded({ userAgent: 'iPhone', standalone: true, dismissed: false }), false, 'installed');
+    eq(app.homeHintNeeded({ userAgent: 'iPhone', standalone: false, dismissed: true }), false, 'dismissed');
+  });
+
+  test('ui: home hint dismiss', function () {
+    var options = { userAgent: 'iPhone', standalone: false, geolocation: timedOut.geolocation };
+    localStorage.removeItem(homeHintKey);
+    app.startup(options);
+    var hint = byId('home-hint');
+    assert(visible(hint), 'missing home hint');
+    var message = hint.querySelector('p');
+    eq(message.textContent, "홈 화면에 추가하면 앱처럼 열 수 있어요. 아래 공유 버튼을 누르고 '홈 화면에 추가'를 고르세요.", 'hint text');
+    var close = hint.querySelector('button');
+    eq(close.textContent, '닫기', 'dismiss label');
+    var summary = byId('summary').getBoundingClientRect();
+    assert(hint.getBoundingClientRect().bottom <= summary.top, 'hint must precede summary');
+    eq(message.getBoundingClientRect().left, summary.left, 'hint left edge');
+    eq(close.getBoundingClientRect().left, summary.left, 'dismiss left edge');
+    assert(close.getBoundingClientRect().height >= 44, 'dismiss tap height');
+    close.click();
+    eq(visible(hint), false, 'dismiss must hide hint');
+    eq(localStorage.getItem(homeHintKey), '1', 'saved dismissal');
+    app.startup(options);
+    eq(visible(hint), false, 'dismissal must survive startup');
   });
 
   test('ui: no horizontal scroll at largest', function () {
@@ -1392,7 +1425,7 @@
   async function run() {
     for (var entry of tests) {
       try {
-        var keys = [fontKey, fromKey, toKey, recentKey];
+        var keys = [fontKey, fromKey, toKey, recentKey, homeHintKey];
         var saved = keys.map(function (key) { return localStorage.getItem(key); });
         var originalUrl = location.href;
         var originalKey = window.NAMHAE_KAKAO_KEY;

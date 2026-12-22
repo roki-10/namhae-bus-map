@@ -19,6 +19,8 @@
   var fromKey = 'namhae-bus.lastFrom';
   var toKey = 'namhae-bus.lastTo';
   var recentKey = 'namhae-bus.recentTo';
+  var homeHintKey = 'namhae-bus.homeHintDismissed';
+  var homeHint = document.getElementById('home-hint');
   var unsaved = new Map();
   var recentIds = [];
   var recentTo = document.getElementById('recent-to');
@@ -242,10 +244,33 @@
     }
   }
 
+  function homeHintNeeded({ userAgent, standalone, dismissed }) {
+    return /iPhone|iPad|iPod/.test(userAgent) && !standalone && !dismissed;
+  }
+
+  async function registerServiceWorker() {
+    // The Artifact fragment can also be hosted on HTTPS, but has no site manifest.
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') &&
+        document.querySelector('head link[rel="manifest"][href="manifest.webmanifest"]')) {
+      try {
+        await navigator.serviceWorker.register('sw.js');
+      } catch (error) {
+        // The timetable still works online when registration is unavailable.
+      }
+    }
+  }
+
   function startup(options) {
+    options = options || {};
     // A reload restores the history entry, but the new document starts in the small view.
     if (history.state && history.state.mapFull) history.replaceState(null, '');
     displayFontSize(readStored(fontKey));
+    homeHint.hidden = !homeHintNeeded({
+      userAgent: options.userAgent ?? navigator.userAgent,
+      standalone: options.standalone ?? (navigator.standalone === true ||
+        window.matchMedia('(display-mode: standalone)').matches),
+      dismissed: readStored(homeHintKey) === '1'
+    });
     locatingOnOpen = true;
     fromInput.value = '';
     locationDistance = '';
@@ -260,7 +285,7 @@
     refresh();
     updateRefreshTimer();
     try {
-      geolocation = options && options.geolocation !== undefined ? options.geolocation : navigator.geolocation;
+      geolocation = options.geolocation !== undefined ? options.geolocation : navigator.geolocation;
     } catch (error) {
       geolocation = null;
     }
@@ -753,7 +778,7 @@
     mapSession = session;
     var key = window.NAMHAE_KAKAO_KEY;
     function failed(error) { mapUnavailable(session, error || new Error('Kakao Maps SDK unavailable')); }
-    if (!key) {
+    if (!key || navigator.onLine === false) {
       mapUnavailable(session);
       return;
     }
@@ -882,6 +907,10 @@
     document.getElementById('all-notes').appendChild(element('li', '', note.text));
   });
   document.getElementById('contact').textContent = data.timetables.meta.contact;
+  homeHint.querySelector('button').addEventListener('click', function () {
+    save(homeHintKey, '1');
+    homeHint.hidden = true;
+  });
   togglePlanner.addEventListener('click', function () {
     updatePlanner('toggle');
   });
@@ -970,6 +999,7 @@
     drawMap();
   });
   window.NamhaeBus.app = {
+    homeHintNeeded: homeHintNeeded,
     kakaoSdkUrl: kakaoSdkUrl,
     setKakaoLoader: setKakaoLoader,
     setMapFull: setMapFull,
@@ -983,4 +1013,5 @@
     startup: startup
   };
   startup();
+  registerServiceWorker();
 })();

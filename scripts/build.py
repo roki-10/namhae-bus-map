@@ -1,9 +1,27 @@
 """Build the Artifact-compatible page with all local JavaScript inlined."""
 
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import re
+import shutil
+
+
+MANIFEST = {
+    "name": "남해 버스",
+    "short_name": "남해 버스",
+    "lang": "ko",
+    "start_url": "./#now",
+    "scope": "./",
+    "display": "standalone",
+    "background_color": "#F5F8FC",
+    "theme_color": "#1769E0",
+    "icons": [
+        {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+        {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    ],
+}
 
 
 def build(repo_root, out_path) -> str:
@@ -63,17 +81,40 @@ def build_preview(repo_root, preview_path) -> str:
 
 
 def build_site(repo_root, out_path) -> str:
-    """Promote the fragment's leading title into a standalone Korean document."""
+    """Write the standalone document and its home-screen files together."""
+    repo_root = Path(repo_root)
+    out_path = Path(out_path)
     fragment = build(repo_root, out_path)
-    title, _, body = fragment.partition("\n")
-    if not re.fullmatch(r"<title>[^<]+</title>", title):
+    # Keep only the fragment's leading head elements, in their original order.
+    leading = re.match(
+        r"(?:<title>[^<]+</title>\s*|<(?:meta|link)\b[^>]*>\s*|<style\b[^>]*>.*?</style>\s*)+",
+        fragment, re.DOTALL,
+    )
+    if not leading or not fragment.startswith("<title>"):
         raise ValueError("Expected the fragment to start with a title")
+    head, body = leading.group(), fragment[leading.end():]
     output = (
         '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">'
-        + title + "</head><body>\n" + body + "</body></html>\n"
+        '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n'
+        + head
+        + '<link rel="manifest" href="manifest.webmanifest">\n'
+        '<meta name="theme-color" content="#1769E0">\n'
+        '<link rel="apple-touch-icon" href="apple-touch-icon.png">\n'
+        '<meta name="apple-mobile-web-app-capable" content="yes">\n'
+        '<meta name="apple-mobile-web-app-title" content="남해 버스">\n'
+        '</head><body>\n' + body + '</body></html>\n'
     )
-    Path(out_path).write_text(output, encoding="utf-8", newline="\n")
+    html_bytes = output.encode("utf-8")
+    out_path.write_bytes(html_bytes)
+    folder = out_path.parent
+    manifest = json.dumps(MANIFEST, ensure_ascii=False, indent=2) + "\n"
+    (folder / "manifest.webmanifest").write_text(manifest, encoding="utf-8", newline="\n")
+    version = hashlib.sha256(html_bytes).hexdigest()[:12]
+    worker = (repo_root / "src" / "sw.js").read_text(encoding="utf-8")
+    worker = worker.replace("__CACHE_VERSION__", version)
+    (folder / "sw.js").write_text(worker, encoding="utf-8", newline="\n")
+    for name in ("icon-192.png", "icon-512.png", "apple-touch-icon.png"):
+        shutil.copyfile(repo_root / "assets" / name, folder / name)
     return output
 
 

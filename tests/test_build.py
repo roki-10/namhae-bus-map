@@ -1,10 +1,12 @@
 """Single-file build and Artifact packaging contracts (standard library only)."""
 
+import hashlib
 import importlib.util
 from html.parser import HTMLParser
 import json
 from pathlib import Path
 import shutil
+import struct
 import tempfile
 import unittest
 from urllib.parse import urlsplit
@@ -13,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location("build_page", ROOT / "scripts" / "build.py")
 BUILDER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
+ICON_SIZES = {"icon-192.png": 192, "icon-512.png": 512, "apple-touch-icon.png": 180}
 
 
 class PageParser(HTMLParser):
@@ -108,9 +111,61 @@ class SingleFileBuildTest(unittest.TestCase):
         )
         self.assertEqual(head.count("<title>"), 1)
         self.assertIn(self.output.splitlines()[0], head)
-        self.assertNotIn("<title>", body)
+        self.assertTrue(self.output.split("<main", 1)[0] in head, "fragment head tags moved out of order")
+        parsed = PageParser()
+        parsed.feed(body)
+        for tag in ("title", "meta", "style", "link"):
+            self.assertNotIn(tag, parsed.tags)
         self.assertTrue(body.endswith("</body></html>\n"))
         self.assertEqual(path.read_bytes(), site.encode("utf-8"))
+
+    def assert_icon(self, path, size):
+        header = path.read_bytes()[:26]
+        self.assertEqual(header[:16], b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+        self.assertEqual(struct.unpack(">II", header[16:24]), (size, size))
+        self.assertIn(header[25], (2, 6))  # RGB or RGBA
+
+    def test_make_icons_sizes(self):
+        spec = importlib.util.spec_from_file_location("make_icons", ROOT / "scripts" / "make_icons.py")
+        icons = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(icons)
+        folder = self.folder / "icons"
+        paths = icons.make_icons(folder)
+        self.assertCountEqual(paths, [folder / name for name in ICON_SIZES])
+        for path in paths:
+            self.assert_icon(path, ICON_SIZES[path.name])
+
+    def test_site_has_app_files(self):
+        folder = self.folder / "site"
+        path = folder / "index.html"
+        site = BUILDER.build_site(ROOT, path)
+        manifest = json.loads((folder / "manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual(manifest, {
+            "name": "남해 버스", "short_name": "남해 버스", "lang": "ko",
+            "start_url": "./#now", "scope": "./", "display": "standalone",
+            "background_color": "#F5F8FC", "theme_color": "#1769E0",
+            "icons": [
+                {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+                {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            ],
+        })
+        worker = (folder / "sw.js").read_text(encoding="utf-8")
+        self.assertNotIn("__CACHE_VERSION__", worker)
+        version = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        self.assertRegex(worker, rf"\bnamhae-bus-{version}\b")
+        for name, size in ICON_SIZES.items():
+            self.assert_icon(folder / name, size)
+            self.assertEqual((folder / name).read_bytes(), (ROOT / "assets" / name).read_bytes())
+        head = site.split("</head>", 1)[0]
+        for tag in (
+            '<link rel="manifest" href="manifest.webmanifest">',
+            '<meta name="theme-color" content="#1769E0">',
+            '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
+            '<meta name="apple-mobile-web-app-capable" content="yes">',
+            '<meta name="apple-mobile-web-app-title" content="남해 버스">',
+        ):
+            self.assertIn(tag, head)
+            self.assertNotIn(tag, self.output)
 
     def test_site_has_kakao_key(self):
         site = BUILDER.build_site(ROOT, self.folder / "site.html")
