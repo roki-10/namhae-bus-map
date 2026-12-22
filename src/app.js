@@ -16,18 +16,25 @@
   var settings = document.getElementById('settings');
   var sizeButtons = document.querySelectorAll('#font-sizes button');
   var fontKey = 'namhae-bus.fontSize';
-  var unsavedFontSize = null;
+  var fromKey = 'namhae-bus.lastFrom';
+  var toKey = 'namhae-bus.lastTo';
+  var recentKey = 'namhae-bus.recentTo';
+  var unsaved = new Map();
+  var recentIds = [];
+  var recentTo = document.getElementById('recent-to');
   var tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   var clock = nowInSeoul;
   var timeEdited = false;
+  var refreshTimer = null;
   var journeyList = document.getElementById('journey-list');
   var status = document.getElementById('result-status');
   var summary = document.getElementById('results-summary');
   var count = document.getElementById('result-count');
   var tomorrow = document.getElementById('tomorrow-first');
-  var lastBuses = document.getElementById('last-buses');
   var locateButton = document.getElementById('locate-me');
   var geolocation;
+  var locationRequest = 0;
+  var locateHiddenAfterFailure = false;
   var locationDistance = '';
   var pendingMapStop = null;
   var markers = new Map();
@@ -45,7 +52,6 @@
   var routesByStop = new Map();
   var placeLabels = null;
   var visitTrips = index.visitTrips;
-  var pairCache = new Map();
   var map = null;
   var bounds = null;
   var fitPending = false;
@@ -105,14 +111,65 @@
     return value;
   }
 
-  function applyFontSize(value) {
-    value = displayFontSize(value);
+  function readStored(key) {
+    if (unsaved.has(key)) return unsaved.get(key);
     try {
-      localStorage.setItem(fontKey, value);
-      unsavedFontSize = null;
+      return localStorage.getItem(key);
     } catch (error) {
-      unsavedFontSize = value;
+      return null;
     }
+  }
+
+  function save(key, value) {
+    try {
+      localStorage.setItem(key, value);
+      unsaved.delete(key);
+    } catch (error) {
+      // Keep choices for this visit when device storage is unavailable.
+      unsaved.set(key, value);
+    }
+  }
+
+  function applyFontSize(value) {
+    save(fontKey, displayFontSize(value));
+  }
+
+  function readRecent() {
+    var ids;
+    try {
+      ids = JSON.parse(readStored(recentKey));
+    } catch (error) {
+      return [];
+    }
+    if (!Array.isArray(ids)) return [];
+    return ids.filter(function (id, i) {
+      return typeof id === 'string' && index.stopsById[id] && ids.indexOf(id) === i;
+    }).slice(0, 3);
+  }
+
+  function renderRecent() {
+    recentTo.replaceChildren();
+    recentTo.hidden = !recentIds.length;
+    recentIds.forEach(function (id) {
+      var stop = index.stopsById[id];
+      var button = element('button', '', stop.name);
+      button.type = 'button';
+      button.addEventListener('click', function () { selectStop(toInput, stop); });
+      recentTo.appendChild(button);
+    });
+  }
+
+  function rememberDestination(stop) {
+    save(toKey, stop.id);
+    recentIds = [stop.id].concat(recentIds.filter(function (id) { return id !== stop.id; })).slice(0, 3);
+    save(recentKey, JSON.stringify(recentIds));
+    renderRecent();
+  }
+
+  function setPlannerOpen(open) {
+    if (!open) closeSuggestions();
+    planner.hidden = !open;
+    togglePlanner.setAttribute('aria-expanded', String(open));
   }
 
   function showPage(name) {
@@ -133,8 +190,10 @@
   }
 
   function setClock(fn) {
+    var previous = clock;
     clock = fn;
     refresh();
+    return previous;
   }
 
   function refresh() {
@@ -142,22 +201,93 @@
     updateResults();
   }
 
-  function startup(options) {
-    geolocation = options && options.geolocation !== undefined ? options.geolocation : navigator.geolocation;
-    locateButton.hidden = inViewer || !geolocation || !locatedStops.length;
-    var fontSize = unsavedFontSize;
-    try {
-      if (!fontSize) fontSize = localStorage.getItem(fontKey);
-    } catch (error) {
-      // Storage may be unavailable in the Artifact viewer.
+  function updateRefreshTimer() {
+    if (timeEdited) {
+      clearInterval(refreshTimer);
+      refreshTimer = null;
+    } else if (refreshTimer === null) {
+      refreshTimer = setInterval(function () {
+        var minute = clock();
+        if (minute === timeInput.value) return;
+        timeInput.value = minute;
+        updateResults();
+      }, 30000);
     }
-    displayFontSize(fontSize);
-    showHashPage();
-    refresh();
   }
 
-  function uniqueJourneys(journeys) {
-    return engine.pruneJourneys(index, journeys).slice(0, 8);
+  function startup(options) {
+    displayFontSize(readStored(fontKey));
+    var destination = index.stopsById[readStored(toKey)];
+    toInput.value = destination ? stopLabel(destination) : '';
+    recentIds = readRecent();
+    renderRecent();
+    setPlannerOpen(false);
+    showHashPage();
+    refresh();
+    updateRefreshTimer();
+    try {
+      geolocation = options && options.geolocation !== undefined ? options.geolocation : navigator.geolocation;
+    } catch (error) {
+      geolocation = null;
+    }
+    locateButton.hidden = locateHiddenAfterFailure || inViewer || !geolocation || !locatedStops.length;
+    requestLocation();
+  }
+
+  function finishLocationRequest() {
+    // A newer request or a direct choice supersedes any outstanding callback.
+    locationRequest++;
+    locateButton.disabled = false;
+  }
+
+  function requestLocation() {
+    if (!geolocation || !locatedStops.length) {
+      locationFailed();
+      return;
+    }
+    var request = ++locationRequest;
+    locateButton.disabled = true;
+    function failed() {
+      if (request === locationRequest) locationFailed();
+    }
+    try {
+      geolocation.getCurrentPosition(function (position) {
+        if (request !== locationRequest) return;
+        useLocation({ lat: position.coords.latitude, lng: position.coords.longitude });
+      }, failed, { timeout: 8000, maximumAge: 300000 });
+    } catch (error) {
+      failed();
+    }
+  }
+
+  function useLocation(point) {
+    var match = engine.nearestStop(locatedStops, point);
+    if (!match || !Number.isFinite(match.km)) {
+      locationFailed();
+      return;
+    }
+    finishLocationRequest();
+    var distance = engine.formatDistance(match.km);
+    if (match.km > 1) {
+      notice('location-warning', '가까운 정류장이 멀어요(' + distance + '). 정류장을 직접 골라 주세요');
+      setPlannerOpen(true);
+      return;
+    }
+    notice('location-warning', '');
+    fromInput.value = stopLabel(match.stop);
+    locationDistance = distance;
+    pendingMapStop = match.stop;
+    updateResults();
+    showLocatedStop();
+  }
+
+  function locationFailed() {
+    locateHiddenAfterFailure = true;
+    locateButton.hidden = true;
+    var origin = index.stopsById[readStored(fromKey)];
+    fromInput.value = origin ? stopLabel(origin) : '';
+    if (!origin) setPlannerOpen(true);
+    stopsChanged(fromInput);
   }
 
   function journeySignature(journey) {
@@ -185,26 +315,58 @@
     });
   }
 
-  function renderJourney(journey, tag) {
+  function luminance(hex) {
+    var channels = hex.slice(1).match(/../g).map(function (pair) {
+      var c = parseInt(pair, 16) / 255;
+      return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+
+  var badgeDark = luminance(getComputedStyle(document.documentElement).getPropertyValue('--badge-dark').trim());
+
+  function badgeInk(color) {
+    var bg = luminance(color);
+    var lightContrast = 1.05 / (bg + 0.05);
+    var darkContrast = (Math.max(bg, badgeDark) + 0.05) / (Math.min(bg, badgeDark) + 0.05);
+    if (Math.max(lightContrast, darkContrast) < 4.5) return 'var(--badge-black)';
+    return lightContrast > darkContrast ? 'var(--badge-light)' : 'var(--badge-dark)';
+  }
+
+  function routeLine(leg, text) {
+    var line = element('p', 'journey-route');
+    var badge = element('span', 'badge', leg.route);
+    var color = data.timetables.patterns[leg.pattern].color;
+    badge.style.setProperty('--route-color', color);
+    badge.style.setProperty('--route-ink', badgeInk(color));
+    line.appendChild(badge);
+    line.appendChild(document.createTextNode(' ' + text));
+    return line;
+  }
+
+  function renderJourney(journey, tag, wait) {
     var row = element(tag || 'div', 'journey');
+    if (wait) row.appendChild(element('p', timeEdited ? 'wait wait-at-time' : 'wait', wait));
     var times = element('p', 'journey-times time');
-    times.appendChild(element('span', journey.dep.estimated ? 'estimated' : '', engine.displayDep(journey.dep).text));
+    var departure = engine.displayDep(journey.dep);
+    times.appendChild(element('span', journey.dep.estimated ? 'estimated' : '', departure.text));
     times.appendChild(document.createTextNode(' → '));
     times.appendChild(element('span', journey.arr.estimated ? 'estimated' : '',
       (journey.arr.estimated ? '약 ' : '') + engine.fmt(journey.arr.min)));
     row.appendChild(times);
-    var routeText = journey.legs[0].route + '번';
+    var first = journey.legs[0];
+    var minutes = journey.arr.min - departure.min;
+    var duration = minutes === 0 ? '1분 미만' : minutes + '분';
+    if (journey.dep.estimated || journey.arr.estimated) duration = '약 ' + duration;
     if (journey.legs.length === 2) {
-      var first = journey.legs[0];
       var second = journey.legs[1];
-      routeText += ' → ' + index.stopsById[first.to.stop].name + ' 환승(' +
-        (second.from.min - first.to.min) + '분 대기) → ' + second.route + '번';
+      var transfer = index.stopsById[first.to.stop].name;
+      row.appendChild(routeLine(first, transfer + '까지 · ' + engine.fmt(first.to.min) + ' 도착'));
+      row.appendChild(routeLine(second, transfer + '에서 ' + engine.fmt(second.from.min) + ' 출발(' +
+        (second.from.min - first.to.min) + '분 기다림) · 모두 ' + duration));
     } else {
-      routeText += ' 직행';
+      row.appendChild(routeLine(first, '바로 가는 버스 · ' + duration));
     }
-    row.appendChild(element('p', 'journey-route', routeText));
-    var duration = Math.round(journey.arr.min - engine.displayDep(journey.dep).min);
-    row.appendChild(element('p', 'journey-duration', duration === 0 ? '소요 1분 미만' : '소요 ' + duration + '분'));
     var notes = notesFor(journey);
     if (notes.length) {
       var list = element('ul', 'journey-notes');
@@ -212,17 +374,6 @@
       row.appendChild(list);
     }
     return row;
-  }
-
-  function pairInfo(from, to) {
-    var key = JSON.stringify([from, to]);
-    if (!pairCache.has(key)) {
-      pairCache.set(key, {
-        first: engine.firstJourney(index, from, to),
-        last: engine.lastJourneys(index, from, to)
-      });
-    }
-    return pairCache.get(key);
   }
 
   function addLastJourney(container, journey) {
@@ -236,7 +387,7 @@
     var container = document.getElementById(containerId);
     container.replaceChildren(element('h2', '', title));
     container.appendChild(element('p', 'muted', from.name + ' → ' + to.name));
-    var last = pairInfo(from.id, to.id).last;
+    var last = engine.lastJourneys(index, from.id, to.id);
     if (!last.overall) {
       container.appendChild(element('p', '', '갈아타기 한 번으로 갈 수 있는 버스가 없어요'));
       return;
@@ -246,6 +397,12 @@
       container.appendChild(element('p', 'direct-label', '직행 막차'));
       addLastJourney(container, last.direct);
     }
+  }
+
+  function renderLastBuses(from, to) {
+    renderLast('last-outbound', '⚠ 오늘 마지막', from, to);
+    renderLast('last-return', '↩ 돌아오는 막차', to, from);
+    document.getElementById('last-buses').hidden = false;
   }
 
   function updateMarkers(from, to) {
@@ -296,7 +453,6 @@
     journeyList.replaceChildren();
     tomorrow.replaceChildren();
     tomorrow.hidden = true;
-    lastBuses.hidden = true;
     count.textContent = '';
     status.hidden = false;
     updateMarkers(from, to);
@@ -304,7 +460,7 @@
     notice('selection-notice', missingLocations.length ?
       missingLocations.map(function (stop) { return stop.name; }).join('·') + ': 위치 미확인 정류장이에요. 시간표로 경로를 찾아요.' : '');
     if (!from || !to) {
-      status.textContent = '출발과 도착 정류장을 목록에서 골라 주세요.';
+      status.textContent = !from ? '출발 정류장을 골라 주세요' : '가고 싶은 정류장을 골라 주세요';
       summary.textContent = status.textContent;
       return;
     }
@@ -318,37 +474,52 @@
       summary.textContent = status.textContent;
       return;
     }
-    var info = pairInfo(from.id, to.id);
-    if (!info.first) {
+    // Prune before applying the eight-card limit so duplicate arrivals do not consume rows.
+    var baseMin = engine.toMin(timeInput.value);
+    var candidates = engine.findJourneys(index, from.id, to.id, baseMin, { limit: Infinity });
+    var firstDeparture;
+    for (var journey of engine.pruneJourneys(index, candidates)) {
+      var minutes = engine.waitMinutes(journey.dep, baseMin);
+      if (!Number.isFinite(minutes) || minutes < 0) continue;
+      if (!firstDeparture) firstDeparture = engine.displayDep(journey.dep).text;
+      var wait = engine.formatWait(minutes, journey.dep.estimated, baseMin, !timeEdited);
+      journeyList.appendChild(renderJourney(journey, 'li', wait));
+      if (journeyList.children.length === 8) break;
+    }
+    var total = journeyList.children.length;
+    if (total) {
+      status.hidden = true;
+      count.textContent = total + '개 경로';
+      summary.textContent = to.name + ' 행 버스 ' + total + '개, 첫 버스 ' + firstDeparture;
+      return;
+    }
+    var first = engine.firstJourney(index, from.id, to.id);
+    if (!first) {
       status.textContent = '갈아타기 한 번으로 갈 수 있는 버스가 없어요';
       summary.textContent = status.textContent;
       status.appendChild(element('span', 'notice', ' 남해공용터미널이나 지족을 중간 도착지로 골라 나누어 찾아보세요.'));
       return;
     }
-    // Ask for all candidates first, so duplicate arrivals do not consume the eight rows.
-    var journeys = uniqueJourneys(engine.findJourneys(index, from.id, to.id, engine.toMin(timeInput.value), { limit: Infinity }));
-    if (journeys.length) {
-      status.hidden = true;
-      count.textContent = journeys.length + '개 경로';
-      summary.textContent = to.name + ' 행 버스 ' + journeys.length + '개, 첫 버스 ' + engine.displayDep(journeys[0].dep).text;
-      journeys.forEach(function (journey) { journeyList.appendChild(renderJourney(journey, 'li')); });
-    } else {
-      status.textContent = '오늘 남은 버스가 없어요';
-      summary.textContent = status.textContent + '. 내일 첫차 ' + engine.displayDep(info.first.dep).text;
-      tomorrow.hidden = false;
-      tomorrow.appendChild(element('h2', '', '내일 첫차'));
-      tomorrow.appendChild(renderJourney(info.first));
-    }
-    lastBuses.hidden = false;
-    renderLast('last-outbound', '⚠ 오늘 마지막', from, to);
-    renderLast('last-return', '↩ 돌아오는 막차', to, from);
+    status.textContent = '오늘 남은 버스가 없어요';
+    summary.textContent = status.textContent + '. 내일 첫차 ' + engine.displayDep(first.dep).text;
+    tomorrow.hidden = false;
+    tomorrow.appendChild(element('h2', '', '내일 첫차'));
+    tomorrow.appendChild(renderJourney(first));
   }
 
-  function stopsChanged(input, distance) {
-    if (input === fromInput) {
-      locationDistance = distance || '';
+  function stopsChanged(input, remember) {
+    // No single input means both were changed by a swap or setStops.
+    if (!input || input === fromInput) {
+      finishLocationRequest();
+      locationDistance = '';
       pendingMapStop = null;
-      notice('location-notice', '');
+      notice('location-warning', '');
+      var from = resolveInput(fromInput);
+      if (remember && from) save(fromKey, from.id);
+    }
+    if (remember && (!input || input === toInput)) {
+      var to = resolveInput(toInput);
+      if (to) rememberDestination(to);
     }
     updateResults();
     if (map) map.closePopup();
@@ -358,13 +529,13 @@
     closeSuggestions();
     fromInput.value = stopLabel(index.stopsById[fromId]);
     toInput.value = stopLabel(index.stopsById[toId]);
-    stopsChanged(fromInput);
+    stopsChanged(null, true);
   }
 
-  function selectStop(input, stop, distance) {
+  function selectStop(input, stop) {
     closeSuggestions();
     input.value = stopLabel(stop);
-    stopsChanged(input, distance);
+    stopsChanged(input, true);
     if (!window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
   }
 
@@ -664,9 +835,7 @@
   });
   document.getElementById('contact').textContent = data.timetables.meta.contact;
   togglePlanner.addEventListener('click', function () {
-    closeSuggestions();
-    planner.hidden = !planner.hidden;
-    togglePlanner.setAttribute('aria-expanded', String(!planner.hidden));
+    setPlannerOpen(planner.hidden);
   });
   document.getElementById('open-settings').addEventListener('click', function () { settings.showModal(); });
   document.getElementById('close-settings').addEventListener('click', function () { settings.close(); });
@@ -700,7 +869,7 @@
     }
     input.addEventListener('input', updateStopInput);
     input.addEventListener('compositionend', updateStopInput);
-    input.addEventListener('change', function () { stopsChanged(input); });
+    input.addEventListener('change', function () { stopsChanged(input, true); });
     input.addEventListener('keydown', suggestionKeydown);
   });
   document.addEventListener('pointerdown', function (event) {
@@ -711,6 +880,7 @@
   ['input', 'change'].forEach(function (type) {
     timeInput.addEventListener(type, function () {
       timeEdited = true;
+      updateRefreshTimer();
       updateResults();
     });
   });
@@ -719,34 +889,18 @@
     var previous = fromInput.value;
     fromInput.value = toInput.value;
     toInput.value = previous;
-    stopsChanged(fromInput);
+    stopsChanged(null, true);
   });
   document.getElementById('time-now').addEventListener('click', function () {
     timeEdited = false;
+    updateRefreshTimer();
     refresh();
   });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible' && !timeEdited) refresh();
   });
   document.getElementById('fit-map').addEventListener('click', fitMap);
-  locateButton.addEventListener('click', function () {
-    if (inViewer || !geolocation || !locatedStops.length) return;
-    locateButton.disabled = true;
-    geolocation.getCurrentPosition(function (position) {
-      locateButton.disabled = false;
-      var point = { lat: position.coords.latitude, lng: position.coords.longitude };
-      var match = engine.nearestStop(locatedStops, point);
-      var nearest = match.stop;
-      selectStop(fromInput, nearest, engine.formatDistance(match.km));
-      notice('location-notice', '가장 가까운 정류장인 ' + nearest.name + '을 출발로 골랐어요.');
-      pendingMapStop = nearest;
-      showLocatedStop();
-    }, function () {
-      locateButton.disabled = false;
-      locateButton.hidden = true;
-      notice('location-notice', '위치를 확인하지 못했어요. 출발 정류장을 이름으로 골라 주세요.');
-    }, { timeout: 10000, maximumAge: 60000, enableHighAccuracy: false });
-  });
+  locateButton.addEventListener('click', requestLocation);
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
     updateMarkers(resolveInput(fromInput), resolveInput(toInput));
   });
@@ -755,6 +909,8 @@
     applyFontSize: applyFontSize,
     setClock: setClock,
     setStops: setStops,
+    useLocation: useLocation,
+    locationFailed: locationFailed,
     refresh: refresh,
     startup: startup
   };

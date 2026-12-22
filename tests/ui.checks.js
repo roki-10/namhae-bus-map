@@ -2,9 +2,16 @@
   'use strict';
 
   var app = window.NamhaeBus.app;
+  var engine = window.NamhaeBus.engine;
+  var stops = window.NAMHAE_DATA.stops;
+  var sangju = stops.find(function (stop) { return stop.id === '상주'; });
+  var denied = { geolocation: { getCurrentPosition: function (ok, fail) { fail({ code: 1 }); } } };
   var tests = [];
   var pages = ['now', 'timetable', 'map'];
   var fontKey = 'namhae-bus.fontSize';
+  var fromKey = 'namhae-bus.lastFrom';
+  var toKey = 'namhae-bus.lastTo';
+  var recentKey = 'namhae-bus.recentTo';
   var result = document.createElement('div');
   result.id = 'ui-result';
   document.body.appendChild(result);
@@ -54,6 +61,8 @@
   }
 
   function checkLayouts(check) {
+    app.setStops('남해공용터미널', '상주');
+    assert(byId('journey-list').children.length > 0, 'layout needs current buses');
     toggle().click();
     assert(visible(byId('planner')), 'planner did not open');
     pages.forEach(function (page) {
@@ -110,21 +119,28 @@
     app.applyFontSize('normal');
     eq(getComputedStyle(root).fontSize, '16px', 'normal');
     localStorage.setItem(fontKey, 'large');
-    app.startup();
+    app.startup(denied);
     eq(getComputedStyle(root).fontSize, '19px', 'saved size on startup');
     localStorage.setItem(fontKey, 'larger');
-    app.startup();
+    app.startup(denied);
     eq(getComputedStyle(root).fontSize, '16px', 'invalid saved size');
   });
 
   test('ui: no horizontal scroll at largest', function () {
     app.applyFontSize('largest');
-    app.setStops('남해공용터미널', '상주');
-    eq(byId('summary').textContent, '남해공용터미널 → 상주', 'stop summary');
-    checkLayouts(function (page) {
+    function checkWidth(page) {
       var width = document.documentElement.scrollWidth;
       assert(width <= window.innerWidth, page + ': ' + width + ' > ' + window.innerWidth);
-    });
+      assert(width <= document.documentElement.clientWidth, page + ': ' + width + ' > layout width');
+    }
+    app.setStops('나비생태공원', '내산');
+    var time = byId('departure-time');
+    time.value = '00:00';
+    time.dispatchEvent(new Event('change', { bubbles: true }));
+    checkWidth('edited time with estimated departures');
+    byId('time-now').click();
+    checkLayouts(checkWidth);
+    eq(byId('summary').textContent, '남해공용터미널 → 상주', 'stop summary');
   });
 
   test('ui: tap targets', function () {
@@ -211,6 +227,7 @@
     eq(input.value, name, 'picked destination');
     eq(visible(list), false, 'list after pick');
     eq(byId('summary').textContent, '남해공용터미널 → 상주', 'picked summary');
+    eq(localStorage.getItem(toKey), '상주', 'suggested destination saved');
     assert(byId('now').textContent !== before, 'current results did not change');
   });
 
@@ -232,6 +249,7 @@
     press(input, 'Enter');
     eq(input.value, '남해공용터미널', 'picked origin');
     eq(byId('summary').textContent, '남해공용터미널 → 상주', 'keyboard summary');
+    eq(localStorage.getItem(fromKey), '남해공용터미널', 'suggested origin saved');
     eq(visible(list), false, 'list after Enter');
     typeStop(input, '대곡');
     press(input, 'ArrowDown');
@@ -265,21 +283,247 @@
     eq(document.querySelector('datalist, input[list]'), null, 'native suggestions');
   });
 
+  function currentCards() {
+    var cards = document.querySelectorAll('#journey-list > li');
+    assert(cards.length > 0 && cards.length <= 8, 'card count ' + cards.length);
+    cards.forEach(function (card) {
+      var wait = card.firstElementChild;
+      assert(wait.classList.contains('wait') && visible(wait), 'expected a visible wait first');
+      assert(!card.textContent.includes('NaN') && wait.textContent.trim() !== '남음', 'invalid wait');
+    });
+    return cards;
+  }
+
+  test('ui: wait text first', function () {
+    app.setClock(function () { return '16:33'; });
+    app.setStops('남해공용터미널', '상주');
+    var card = currentCards()[0];
+    var wait = card.firstElementChild.textContent;
+    assert(/^(약 )?\d+분 남음$|^(약 )?\d+시간( \d+분)? 남음$|^곧 출발$/.test(wait), wait);
+    eq(wait, '12분 남음', 'wait for 16:45');
+    eq(card.children[1].textContent, '16:45 → 17:14', 'direct times');
+    eq(card.children[2].textContent, '501 바로 가는 버스 · 29분', 'direct route');
+    eq(byId('now').querySelector('#last-buses'), null, 'last buses under now');
+  });
+
+  test('ui: wait text one line', function () {
+    app.applyFontSize('normal');
+    app.setStops('남해공용터미널', '상주');
+    currentCards().forEach(function (card) {
+      var wait = card.querySelector('.wait');
+      var style = getComputedStyle(wait);
+      eq(style.fontSize, '20px', 'normal wait size');
+      eq(style.whiteSpace, 'nowrap', 'wait wrapping');
+      assert(wait.getBoundingClientRect().height <= parseFloat(style.lineHeight), wait.textContent);
+    });
+  });
+
+  test('ui: left edge', function () {
+    app.setStops('남해공용터미널', '상주');
+    var card = currentCards()[0];
+    var left = byId('summary').getBoundingClientRect().left;
+    [byId('summary'), document.querySelector('[role="tablist"]'), card.querySelector('.wait'),
+      card.querySelector('.journey-times'), card.querySelector('.journey-route')].forEach(function (node) {
+      assert(visible(node) && Math.abs(node.getBoundingClientRect().left - left) <= 1, 'left ' + node.textContent);
+      assert(['left', 'start'].includes(getComputedStyle(node).textAlign), 'alignment ' + node.textContent);
+    });
+  });
+
+  test('ui: departed bus removed', function () {
+    var time = '08:00';
+    app.setClock(function () { return time; });
+    app.setStops('남해공용터미널', '상주');
+    var first = currentCards()[0].querySelector('.journey-times').textContent;
+    time = engine.fmt(engine.toMin(first.slice(0, 5)) + 1);
+    app.refresh();
+    currentCards().forEach(function (card) {
+      assert(card.querySelector('.journey-times').textContent !== first, 'departed ' + first);
+    });
+  });
+
+  test('ui: edited time and estimates', function () {
+    app.setStops('나비생태공원', '내산');
+    var first = currentCards()[0];
+    eq(first.querySelector('.journey-times').textContent, '약 08:46 → 약 08:50', 'estimated times');
+    eq(first.querySelector('.wait').textContent, '약 46분 남음', 'estimated wait');
+    assert(first.querySelector('.journey-route').textContent.endsWith('약 4분'), 'estimated duration');
+    var time = byId('departure-time');
+    time.value = '08:34';
+    time.dispatchEvent(new Event('input', { bubbles: true }));
+    app.refresh();
+    eq(currentCards()[0].querySelector('.wait').textContent, '08:34 기준 약 12분', 'edited time');
+    byId('time-now').click();
+    eq(currentCards()[0].querySelector('.wait').textContent, '약 46분 남음', 'back to now');
+  });
+
+  test('ui: transfer lines and notes', function () {
+    app.setStops('남해공용터미널', '수산');
+    var lines = currentCards()[0].querySelectorAll('.journey-route');
+    eq(lines.length, 2, 'transfer lines');
+    eq(lines[0].textContent, '603 지족까지 · 08:23 도착', 'first leg');
+    eq(lines[1].textContent, '194 지족에서 08:30 출발(7분 기다림) · 모두 35분', 'second leg');
+    app.setStops('남해공용터미널', '지족');
+    var card = Array.from(currentCards()).find(function (row) { return row.querySelector('.badge').textContent === '700'; });
+    assert(card.lastElementChild.matches('.journey-notes') && card.lastElementChild.textContent.includes('802번'),
+      'through ride note should follow route');
+  });
+
+  function luminance(rgb) {
+    var linear = rgb.match(/\d+/g).map(function (channel) {
+      var c = Number(channel) / 255;
+      return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+  }
+
+  test('ui: badge contrast', function () {
+    ['상주', '수산', '지족'].forEach(function (id) {
+      app.setStops('남해공용터미널', id);
+      currentCards().forEach(function (card) {
+        var badges = card.querySelectorAll('.badge');
+        assert(badges.length > 0 && badges.length === card.querySelectorAll('.journey-route').length,
+          'missing route badge');
+        badges.forEach(function (badge) {
+          var style = getComputedStyle(badge);
+          var bg = luminance(style.backgroundColor);
+          var fg = luminance(style.color);
+          var contrast = (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+          assert(visible(badge) && contrast >= 4.5, badge.textContent + ' contrast ' + contrast);
+        });
+      });
+    });
+  });
+
+  test('ui: green badge fallback', function () {
+    app.setStops('남해공용터미널', '상주');
+    var badge = currentCards()[0].querySelector('.badge');
+    eq(badge.textContent, '501', 'green route');
+    eq(getComputedStyle(badge).backgroundColor, 'rgb(0, 154, 68)', '501 pattern color');
+    eq(getComputedStyle(badge).color, 'rgb(0, 0, 0)', '501 fallback ink');
+  });
+
+  test('ui: after last bus', function () {
+    app.setClock(function () { return '22:30'; });
+    app.setStops('남해공용터미널', '상주');
+    eq(byId('journey-list').children.length, 0, 'remaining buses');
+    assert(visible(byId('result-status')), 'last bus status hidden');
+    eq(byId('result-status').textContent, '오늘 남은 버스가 없어요', 'last bus status');
+    assert(visible(byId('tomorrow-first')) && byId('tomorrow-first').querySelector('.journey-times'), 'tomorrow');
+    eq(byId('tomorrow-first').querySelector('.wait'), null, 'no negative wait for tomorrow');
+  });
+
+  test('ui: location on open', function () {
+    localStorage.setItem(fromKey, '이동');
+    localStorage.removeItem(toKey);
+    var calls = [];
+    app.startup({ geolocation: { getCurrentPosition: function (ok, fail, options) {
+      calls.push(options);
+      ok({ coords: { latitude: sangju.lat, longitude: sangju.lng } });
+    } } });
+    eq(calls.length, 1, 'location requests');
+    eq(calls[0].timeout, 8000, 'location timeout');
+    eq(calls[0].maximumAge, 300000, 'location cache');
+    eq(byId('from-stop').value, '상주', 'near origin');
+    assert(byId('summary').textContent.startsWith('📍 상주(약 10m) →'), 'distance summary');
+    eq(localStorage.getItem(fromKey), '이동', 'manual origin preserved');
+    eq(byId('result-status').textContent, '가고 싶은 정류장을 골라 주세요', 'missing destination');
+    app.setStops('상주', '이동');
+    eq(byId('summary').textContent, '상주 → 이동', 'manual choice drops distance');
+    eq(localStorage.getItem(fromKey), '상주', 'manual origin saved');
+  });
+
+  test('ui: far location warns', function () {
+    app.setStops('이동', '남해공용터미널');
+    var seoul = { lat: 37.5665, lng: 126.978 };
+    var distance = engine.formatDistance(engine.nearestStop(stops, seoul).km);
+    app.useLocation(seoul);
+    var warning = byId('location-warning');
+    eq(byId('summary').nextElementSibling, warning, 'warning below summary');
+    eq(warning.textContent, '가까운 정류장이 멀어요(' + distance + '). 정류장을 직접 골라 주세요', 'warning');
+    eq(byId('from-stop').value, '이동', 'far origin unchanged');
+    assert(visible(warning) && visible(byId('planner')), 'far warning and planner');
+    app.useLocation(sangju);
+    eq(visible(warning), false, 'near location clears warning');
+    app.useLocation(seoul);
+    app.setStops('이동', '상주');
+    eq(visible(warning), false, 'manual departure clears warning');
+  });
+
+  test('ui: location denied falls back', function () {
+    localStorage.setItem(fromKey, '이동');
+    app.startup(denied);
+    eq(byId('from-stop').value, '이동', 'stored origin');
+    eq(byId('locate-me').hidden, true, 'failure hides locate');
+    localStorage.removeItem(fromKey);
+    app.startup(denied);
+    eq(byId('from-stop').value, '', 'missing origin');
+    assert(visible(byId('planner')) && visible(byId('result-status')), 'missing origin planner and prompt');
+    eq(toggle().getAttribute('aria-expanded'), 'true', 'expanded after failure');
+    eq(byId('result-status').textContent, '출발 정류장을 골라 주세요', 'origin prompt');
+    var respond;
+    app.startup({ geolocation: { getCurrentPosition: function (ok) { respond = ok; } } });
+    eq(byId('locate-me').hidden, true, 'retry must keep locate hidden');
+    app.setStops('이동', '상주');
+    respond({ coords: { latitude: sangju.lat, longitude: sangju.lng } });
+    eq(byId('from-stop').value, '이동', 'late location overwrote direct choice');
+  });
+
+  test('ui: destination remembered', function () {
+    ['상주', '가천다랭이', '미조·사항', '이동'].forEach(function (id) { app.setStops('남해공용터미널', id); });
+    var recent = ['이동', '미조·사항', '가천다랭이'];
+    eq(localStorage.getItem(recentKey), JSON.stringify(recent), 'latest three ids');
+    toggle().click();
+    var buttons = document.querySelectorAll('#to-field #recent-to button');
+    eq(JSON.stringify(Array.from(buttons, function (b) { return b.textContent; })), JSON.stringify(recent), 'recent names');
+    assert(visible(buttons[0]), 'recent buttons hidden');
+    app.startup(denied);
+    eq(byId('to-stop').value, '이동', 'restored destination');
+    if (byId('planner').hidden) toggle().click();
+    byId('recent-to').children[2].click();
+    eq(byId('to-stop').value, '가천다랭이', 'recent destination picked');
+    eq(localStorage.getItem(recentKey), JSON.stringify(['가천다랭이', '이동', '미조·사항']), 'move to front');
+    byId('swap-stops').click();
+    eq(localStorage.getItem(fromKey), '가천다랭이', 'swap origin');
+    eq(localStorage.getItem(toKey), '남해공용터미널', 'swap destination');
+    eq(localStorage.getItem(recentKey), JSON.stringify(['남해공용터미널', '가천다랭이', '이동']), 'swap history');
+  });
+
+  test('ui: selection notice outside planner', function () {
+    app.setStops('남해공용터미널', '미조·사항');
+    assert(byId('planner').hidden && visible(byId('selection-notice')), 'unlocated stop notice hidden');
+    app.setStops('남해공용터미널', '상주');
+    eq(visible(byId('selection-notice')), false, 'stale unlocated stop notice');
+  });
+
+  test('ui: kakao link', function () {
+    app.setStops('상주', '남해공용터미널');
+    toggle().click();
+    var link = byId('directions');
+    assert(visible(link) && byId('planner').contains(link), 'missing directions');
+    eq(link.href, engine.kakaoDirectionsUrl(sangju), 'directions href');
+    eq(link.target, '_blank', 'directions target');
+    eq(link.rel, 'noopener', 'directions rel');
+  });
+
   async function run() {
     for (var entry of tests) {
       try {
-        var savedFont = localStorage.getItem(fontKey);
+        var keys = [fontKey, fromKey, toKey, recentKey];
+        var saved = keys.map(function (key) { return localStorage.getItem(key); });
         var originalUrl = location.href;
-        var plannerHidden = byId('planner').hidden;
         try {
+          var previousClock = app.setClock(function () { return '08:00'; });
           await entry.fn();
         } finally {
           if (byId('settings').open) byId('settings').close();
-          if (byId('planner').hidden !== plannerHidden) toggle().click();
           if (location.href !== originalUrl) history.replaceState(null, '', originalUrl);
-          if (savedFont === null) localStorage.removeItem(fontKey);
-          else localStorage.setItem(fontKey, savedFont);
-          app.startup();
+          keys.forEach(function (key, i) {
+            if (saved[i] === null) localStorage.removeItem(key);
+            else localStorage.setItem(key, saved[i]);
+          });
+          app.startup(denied);
+          if (!byId('planner').hidden) toggle().click();
+          if (previousClock) app.setClock(previousClock);
         }
       } catch (error) {
         result.textContent = 'FAIL ' + entry.name + ': ' + error.message;

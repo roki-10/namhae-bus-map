@@ -142,11 +142,11 @@
   }
 
   function formatDistance(km) {
-    if (km < 1) {
-      var meters = km * 1000;
-      return '약 ' + Math.max(10, Math.round(meters / 10) * 10) + 'm';
-    }
-    if (km < 10) return '약 ' + (Math.round(km * 10) / 10).toFixed(1) + 'km';
+    // Convert to metres first so 0.145 km rounds up from exactly 145 m.
+    var tensOfMeters = Math.round(km * 1000 / 10);
+    if (tensOfMeters < 100) return '약 ' + Math.max(1, tensOfMeters) * 10 + 'm';
+    var tenthsOfKm = Math.round(km * 10);
+    if (tenthsOfKm < 100) return '약 ' + (tenthsOfKm / 10).toFixed(1) + 'km';
     return '약 ' + Math.round(km) + 'km';
   }
 

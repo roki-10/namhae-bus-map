@@ -319,6 +319,11 @@
     eq(E.formatDistance(12.04), '약 12km');
   });
 
+  test('formatDistance changes units at the rounded boundary', function () {
+    eq(E.formatDistance(0.995), '약 1.0km');
+    eq(E.formatDistance(9.96), '약 10km');
+  });
+
   test('nearestStop', function () {
     var unlocated = { id: 'X', aliases: ['X'], lat: null, lng: null, located: false };
     var stops = distanceStops().concat([unlocated]);
@@ -755,6 +760,34 @@
     eq(journeys[0].legs[0].pattern, 'printed');
     eq(journeys[0].dep.estimated, false);
     eq(E.firstJourney(index, 'A', 'C'), journeys[0]);
+  });
+
+  test('pruneJourneys orders by arrival, later shown departure, printed time and fewer legs', function () {
+    var index = journeyIndex({
+      early: { stops: ['A', 'C'] },
+      printed: { stops: ['A', 'C'] },
+      estimated: { stops: ['X', 'A', 'C'] },
+      later: { stops: ['A', 'B'] },
+      onward: { stops: ['B', 'C'] },
+      tied: { stops: ['A', 'D'] },
+      connection: { stops: ['D', 'C'] }
+    }, [
+      { pattern: 'early', times: ['09:30', '09:50'] },
+      { pattern: 'printed', times: ['10:00', '10:20'] },
+      { pattern: 'estimated', times: ['09:44', null, '10:20'] },
+      { pattern: 'later', times: ['10:01', '10:06'] },
+      { pattern: 'onward', times: ['10:11', '10:20'] },
+      { pattern: 'tied', times: ['10:00', '10:05'] },
+      { pattern: 'connection', times: ['10:10', '10:20'] }
+    ]);
+    // Reverse the search order so pruning must perform its own sort.
+    var candidates = E.findJourneys(index, 'A', 'C', 0).reverse();
+    function patterns(list) { return list.map(function (j) { return j.legs[0].pattern; }); }
+    // With identical times the extra leg is eliminated before the final sort.
+    var tied = candidates.filter(function (j) { return ['tied', 'printed'].includes(j.legs[0].pattern); });
+    eq(tied.length, 2);
+    eq(patterns(E.pruneJourneys(index, tied)), ['printed']);
+    eq(patterns(E.pruneJourneys(index, candidates)), ['early', 'later', 'printed', 'estimated']);
   });
 
   test('dayJourneys real data', function () {
