@@ -47,7 +47,7 @@
   }
   button { cursor: pointer; font-weight: 700; word-break: keep-all; overflow-wrap: anywhere; }
   button:enabled:hover, button:enabled:active { background: var(--accent-soft); color: var(--fg); border-color: var(--accent); }
-  button:disabled { color: var(--muted); cursor: wait; }
+  button:disabled, #locate-me[aria-disabled="true"] { color: var(--muted); cursor: wait; }
   input { justify-self: stretch; caret-color: var(--accent); }
   input::placeholder { color: var(--muted); opacity: 1; }
   #departure-time, .time { font-variant-numeric: tabular-nums; }

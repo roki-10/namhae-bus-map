@@ -35,6 +35,22 @@
     return { geolocation: { getCurrentPosition: function (ok, fail) { fail({ code: code }); } } };
   }
 
+  function position(stop) {
+    return { coords: { latitude: stop.lat, longitude: stop.lng } };
+  }
+
+  function withPointer(coarse, check) {
+    var original = window.matchMedia;
+    window.matchMedia = function (query) {
+      return query === '(pointer: coarse)' ? { matches: coarse } : original.call(window, query);
+    };
+    try {
+      check();
+    } finally {
+      window.matchMedia = original;
+    }
+  }
+
   function typeStop(input, value) {
     input.value = value;
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -672,6 +688,149 @@
     time = '08:01';
     await new Promise(function (resolve) { setTimeout(resolve, 31000); });
     eq(currentCards()[0].querySelector('.wait').textContent, '29분 남음', 'after interval');
+  });
+
+  test('ui: location result while typing', function () {
+    var jijok = stops.find(function (stop) { return stop.id === '지족'; });
+    var retry;
+    var input = byId('to-stop');
+    var list = byId('to-suggest');
+    var planner = byId('planner');
+    var button = byId('locate-me');
+    localStorage.removeItem(fromKey);
+    localStorage.setItem(toKey, '이동');
+    localStorage.setItem(recentKey, JSON.stringify(['이동']));
+    app.startup({ geolocation: { getCurrentPosition: function (ok, fail) {
+      if (!retry) fail({ code: 3 });
+      retry = { ok: ok, fail: fail };
+    } } });
+    assert(visible(planner), 'expected automatic planner');
+    button.click();
+    input.focus();
+    typeStop(input, '상주');
+    function checkEditing() {
+      assert(visible(planner) && visible(list), 'location closed suggestions');
+      eq(document.activeElement, input, 'location moved focus');
+      eq(input.value, '상주', 'destination text changed');
+      eq(localStorage.getItem(fromKey), null, 'location saved an origin');
+      eq(localStorage.getItem(toKey), '이동', 'location saved typed destination');
+      eq(localStorage.getItem(recentKey), JSON.stringify(['이동']), 'location changed history');
+    }
+    retry.ok(position(jijok));
+    checkEditing();
+    eq(byId('from-stop').value, '지족', 'near origin while editing destination');
+    button.click();
+    retry.fail({ code: 2 });
+    checkEditing();
+    button.click();
+    retry.ok({ coords: { latitude: 37.5665, longitude: 126.978 } });
+    checkEditing();
+    button.click();
+    retry.ok(position(jijok));
+    checkEditing();
+    list.firstElementChild.click();
+    assert(planner.hidden, 'next pick did not close automatic planner');
+    eq(localStorage.getItem(toKey), '상주', 'explicit destination');
+
+    app.setStops('상주', '상주');
+    button.focus();
+    button.click();
+    typeStop(input, '상주');
+    retry.ok(position(jijok));
+    assert(visible(list) && document.activeElement === button, 'open list alone must prevent collapse');
+    input.focus();
+    press(input, 'Escape');
+    button.click();
+    retry.ok(position(jijok));
+    assert(visible(planner) && document.activeElement === input, 'field focus alone must prevent collapse');
+
+    button.click();
+    var from = byId('from-stop');
+    from.focus();
+    typeStop(from, '남해공');
+    retry.ok(position(jijok));
+    eq(from.value, '남해공', 'late location replaced origin edit');
+    assert(visible(byId('from-suggest')), 'late location closed origin suggestions');
+  });
+
+  test('ui: pick on touch leaves the field', function () {
+    withPointer(true, function () {
+      localStorage.removeItem(recentKey);
+      app.startup(timedOut);
+      app.setStops('남해공용터미널', '지족');
+      toggle().click();
+      var from = byId('from-stop');
+      var to = byId('to-stop');
+      function checkFocus() {
+        assert(visible(byId('planner')), 'manually opened planner closed');
+        assert(document.activeElement !== from && document.activeElement !== to, 'touch pick kept field focus');
+      }
+      to.focus();
+      typeStop(to, '상주');
+      var beach = Array.from(byId('to-suggest').children).find(function (option) {
+        return option.firstElementChild.textContent === '상주해수욕장';
+      });
+      beach.click();
+      checkFocus();
+      eq(localStorage.getItem(recentKey), JSON.stringify(['상주해수욕장', '지족']), 'touch suggestion history');
+      from.focus();
+      typeStop(from, '이동');
+      // A synthetic value assignment alone does not trigger a native change on blur.
+      from.addEventListener('blur', function () {
+        from.dispatchEvent(new Event('change', { bubbles: true }));
+      }, { once: true });
+      byId('recent-to').children[1].click();
+      checkFocus();
+      eq(localStorage.getItem(fromKey), '남해공용터미널', 'pick blur saved an unrelated edit');
+      eq(localStorage.getItem(recentKey), JSON.stringify(['지족', '상주해수욕장']), 'touch recent history');
+    });
+  });
+
+  test('ui: denied retry moves focus', function () {
+    [false, true].forEach(function (coarse) {
+      withPointer(coarse, function () {
+        localStorage.removeItem(fromKey);
+        var button = byId('locate-me');
+        button.hidden = false;
+        var deny;
+        app.startup({ geolocation: { getCurrentPosition: function (ok, fail) {
+          if (!deny) fail({ code: 3 });
+          deny = fail;
+        } } });
+        button.focus();
+        button.click();
+        deny({ code: 1 });
+        assert(button.hidden && visible(byId('planner')), 'denied retry visibility');
+        eq(document.activeElement, coarse ? toggle() : byId('from-stop'), 'focus after denial');
+      });
+    });
+  });
+
+  test('ui: unanswered location falls back', async function () {
+    var arrive;
+    var delayed = { geolocation: { getCurrentPosition: function (ok) { arrive = ok; } } };
+    function waitForFallback() {
+      return new Promise(function (resolve) { setTimeout(resolve, 10100); });
+    }
+    localStorage.setItem(fromKey, '이동');
+    localStorage.setItem(toKey, '남해공용터미널');
+    app.startup(delayed);
+    eq(byId('result-status').textContent, '내 위치를 확인하고 있어요', 'first request pending');
+    await waitForFallback();
+    eq(byId('summary').textContent, '이동 → 남해공용터미널', 'saved origin after ten seconds');
+    assert(byId('location-warning').hidden && byId('planner').hidden, 'saved fallback should be silent');
+    arrive(position(sangju));
+    assert(byId('summary').textContent.startsWith('📍 상주('), 'late success ignored');
+    eq(localStorage.getItem(fromKey), '이동', 'late success saved a location');
+
+    localStorage.removeItem(fromKey);
+    app.startup(delayed);
+    await waitForFallback();
+    assert(visible(byId('planner')) && visible(byId('location-warning')), 'missing fallback needs planner');
+    eq(byId('location-warning').textContent, failureMessage, 'unanswered permission notice');
+    app.setStops('지족', '남해공용터미널');
+    arrive(position(sangju));
+    eq(byId('summary').textContent, '지족 → 남해공용터미널', 'late success replaced direct pick');
   });
 
   async function run() {

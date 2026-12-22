@@ -9,6 +9,7 @@
   var fromInput = document.getElementById('from-stop');
   var toInput = document.getElementById('to-stop');
   var suggestions = null;
+  var applyingPick = false;
   var timeInput = document.getElementById('departure-time');
   var planner = document.getElementById('planner');
   var togglePlanner = document.getElementById('toggle-planner');
@@ -35,6 +36,8 @@
   var locateButton = document.getElementById('locate-me');
   var geolocation;
   var locationRequest = 0;
+  const OPEN_LOCATION_WAIT_MS = 10000;
+  var locationFallbackTimer = null;
   var locatingOnOpen = false;
   var locationDistance = '';
   var pendingMapStop = null;
@@ -167,6 +170,15 @@
     renderRecent();
   }
 
+  function focusedStopField() {
+    var active = document.activeElement;
+    return active === fromInput || active === toInput ? active : null;
+  }
+
+  function coarsePointer() {
+    return window.matchMedia('(pointer: coarse)').matches;
+  }
+
   function updatePlanner(action) {
     var open;
     if (action === 'toggle') {
@@ -180,6 +192,8 @@
       var from = resolveInput(fromInput);
       var to = resolveInput(toInput);
       open = !from || !to || from.id === to.id || action === 'far';
+      // A matching name can still be a prefix. Let the next pick finish the edit.
+      if (!open && action === 'location' && (focusedStopField() || suggestions)) return;
       // An outstanding notice prevents auto-collapse. Only a far result forces expansion.
       if (!open && !document.getElementById('location-warning').hidden) return;
     }
@@ -256,14 +270,21 @@
     requestLocation();
   }
 
+  function stopWaitingForLocation() {
+    clearTimeout(locationFallbackTimer);
+    locationFallbackTimer = null;
+    locatingOnOpen = false;
+    locateButton.removeAttribute('aria-disabled');
+  }
+
   function finishLocationRequest() {
     // A newer request or a direct choice supersedes any outstanding callback.
     locationRequest++;
-    locatingOnOpen = false;
-    locateButton.disabled = false;
+    stopWaitingForLocation();
   }
 
   function requestLocation() {
+    clearTimeout(locationFallbackTimer);
     // Only an absent API or permission denial hides this control for the page lifetime.
     if (!geolocation || typeof geolocation.getCurrentPosition !== 'function') {
       locateButton.hidden = true;
@@ -271,7 +292,17 @@
       return;
     }
     var request = ++locationRequest;
-    locateButton.disabled = true;
+    // Native disabled would discard focus before a denial can redirect it.
+    locateButton.setAttribute('aria-disabled', 'true');
+    if (locatingOnOpen) {
+      // The browser timeout excludes time spent waiting for permission. Show
+      // the fallback without invalidating a later answer to this same request.
+      locationFallbackTimer = setTimeout(function () {
+        if (request !== locationRequest) return;
+        stopWaitingForLocation();
+        if (!fromInput.value) showLocationFailure();
+      }, OPEN_LOCATION_WAIT_MS);
+    }
     function failed(error) {
       if (request === locationRequest) locationFailed(error);
     }
@@ -315,15 +346,25 @@
     showLocatedStop();
   }
 
-  function locationFailed(error) {
-    finishLocationRequest();
-    if (error && error.code === 1) locateButton.hidden = true;
+  function showLocationFailure() {
     var current = resolveInput(fromInput);
     if (!current) restoreDeparture();
     notice('location-warning', current || !fromInput.value ?
       '위치를 확인하지 못했어요. 정류장을 직접 골라 주세요' : '');
     updatePlanner('location');
     updateResults();
+  }
+
+  function locationFailed(error) {
+    finishLocationRequest();
+    if (error && error.code === 1) {
+      if (!planner.hidden && document.activeElement === locateButton) {
+        var target = coarsePointer() ? togglePlanner : fromInput;
+        target.focus({ preventScroll: true });
+      }
+      locateButton.hidden = true;
+    }
+    showLocationFailure();
   }
 
   function journeySignature(journey) {
@@ -575,8 +616,19 @@
   function selectStop(input, stop) {
     closeSuggestions();
     input.value = stopLabel(stop);
-    stopsChanged(input, 'pick');
-    if (!planner.hidden && !window.matchMedia('(pointer: coarse)').matches) input.focus({ preventScroll: true });
+    // Focus changes during a pick can dispatch change on either stop field.
+    applyingPick = true;
+    try {
+      stopsChanged(input, 'pick');
+      if (coarsePointer()) {
+        var focused = focusedStopField();
+        if (focused) focused.blur();
+      } else if (!planner.hidden) {
+        input.focus({ preventScroll: true });
+      }
+    } finally {
+      applyingPick = false;
+    }
   }
 
   function closeSuggestions() {
@@ -913,7 +965,9 @@
     }
     input.addEventListener('input', updateStopInput);
     input.addEventListener('compositionend', updateStopInput);
-    input.addEventListener('change', function () { stopsChanged(input, 'change'); });
+    input.addEventListener('change', function () {
+      if (!applyingPick) stopsChanged(input, 'change');
+    });
     input.addEventListener('keydown', suggestionKeydown);
   });
   document.addEventListener('pointerdown', function (event) {
@@ -945,7 +999,9 @@
     if (document.visibilityState === 'visible' && !timeEdited) refresh();
   });
   document.getElementById('fit-map').addEventListener('click', fitMap);
-  locateButton.addEventListener('click', requestLocation);
+  locateButton.addEventListener('click', function () {
+    if (locateButton.getAttribute('aria-disabled') !== 'true') requestLocation();
+  });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function () {
     updateMarkers(resolveInput(fromInput), resolveInput(toInput));
   });
