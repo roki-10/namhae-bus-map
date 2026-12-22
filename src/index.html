@@ -58,9 +58,21 @@
   }
   /* The 1px border plus 4px outside it make a 36px button answer a 44px tap. */
   button:not(:where(#bus-map *))::after { content: ''; position: absolute; inset: -5px; }
-  button:not(:where(#bus-map *, .segments *)):enabled:is(:hover, :active) {
-    background: var(--accent-soft); color: var(--fg); border-color: var(--accent);
+  /* Scale independently of any transform used to position the control. */
+  :is(button, a, [role="option"]):not(:where(#bus-map *)) {
+    transition: scale 0.2s ease-out, background-color 0.2s ease-out, border-color 0.2s ease-out;
   }
+  :is(button, a, [role="option"]):not(:where(#bus-map *, :disabled, [aria-disabled="true"])):active {
+    scale: 0.97; background-color: var(--accent-soft); border-color: var(--accent); transition-duration: 0.08s;
+  }
+  button:not(:where(#bus-map *)) .ico * { transition: transform 0.2s ease-out; }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .ico * { transition-duration: 0.08s; }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .turn { transform: rotate(-22.5deg); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .cross { transform: scale(0.75); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .drop { transform: translateY(-3px); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .go-up { transform: translateY(3px); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .go-down { transform: translateY(-3px); }
+  button:active:not(:where(#bus-map *, :disabled, [aria-disabled="true"])) .corner { transform: scale(0.7); }
   button:not(:where(#bus-map *)):disabled, #locate-me[aria-disabled="true"] { color: var(--muted); cursor: wait; }
   #departure-time, .time { font-variant-numeric: tabular-nums; }
   .notice, .muted, .estimated, #result-count, .journey-notes, .sources { color: var(--muted); }
@@ -77,6 +89,34 @@
   .ico-info { color: var(--accent); }
   /* ===== end of icons ===== */
 
+  /* The resting icon is the finished drawing, including under reduced motion. */
+  .ico * { transform-box: view-box; transform-origin: 50% 50%; }
+  .ico.play .turn { animation: ico-turn 0.5s ease-out; }
+  .ico.play .draw { animation: ico-draw 0.35s ease-out backwards; }
+  .ico.play .draw-late { animation: ico-draw 0.2s 0.25s ease-out backwards; }
+  .ico.play .drop { animation: ico-drop 0.45s ease-in-out; }
+  .ico.play .land { animation: ico-land 0.3s 0.3s ease-out backwards; }
+  .ico.play .go-up { animation: ico-go-up 0.45s ease-in-out; }
+  .ico.play .go-down { animation: ico-go-down 0.45s ease-in-out; }
+  .ico.play .corner { animation: ico-spread 0.35s ease-out; }
+  .ico.play .drive { animation: ico-drive 0.7s cubic-bezier(0.2, 0.7, 0.3, 1); }
+  .ico.play .rise { animation: ico-rise 0.6s ease-out; }
+  .ico.play .twinkle { animation: ico-twinkle 0.4s 0.45s ease-out backwards; transform-origin: 18px 5.5px; }
+  .ico.busy .drop { animation: ico-search 1s ease-in-out infinite; }
+  .ico.busy .land { animation: ico-shadow 1s ease-in-out infinite; }
+  @keyframes ico-turn { from { transform: rotate(-202.5deg); } }
+  @keyframes ico-draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } }
+  @keyframes ico-drop { from { transform: translateY(-3px); } 40% { transform: translateY(-8px); } }
+  @keyframes ico-land { from { transform: scaleX(0); opacity: 0; } }
+  @keyframes ico-go-up { from { transform: translateY(3px); } 45% { transform: translateY(-9px); opacity: 0; } 46% { transform: translateY(9px); opacity: 0; } }
+  @keyframes ico-go-down { from { transform: translateY(-3px); } 45% { transform: translateY(9px); opacity: 0; } 46% { transform: translateY(-9px); opacity: 0; } }
+  @keyframes ico-spread { from { transform: scale(0.7); } 40% { transform: scale(0.5); } }
+  @keyframes ico-drive { from { transform: translateX(-14px); opacity: 0; } }
+  @keyframes ico-rise { from { transform: translateY(7px) rotate(-35deg); opacity: 0; } }
+  @keyframes ico-twinkle { from { transform: scale(0); } }
+  @keyframes ico-search { 50% { transform: translateY(-4px); } }
+  @keyframes ico-shadow { 50% { transform: scaleX(0.5); } }
+
   /* Shared outside edge for the header, controls and each journey's text. */
   .app, .stack, .groups, dialog[open] {
     display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-in);
@@ -88,8 +128,9 @@
   .title-row { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-in); }
   #home-hint button {
     justify-self: start; min-width: 44px; padding-inline: 0; border: 0;
-    background: var(--bg); color: var(--accent); text-decoration: underline;
+    color: var(--accent); text-decoration: underline;
   }
+  :where(#home-hint) button { background: var(--bg); }
   #summary { font-weight: 700; }
   #toggle-planner, #directions { justify-self: start; }
   #toggle-planner, #time-now { color: var(--accent); }
@@ -117,8 +158,16 @@
     background: var(--surface); color: var(--fg);
   }
   [role="option"] .muted { font-size: max(0.875rem, 14px); }
-  [role="option"]:hover, [role="option"][aria-selected="true"] {
+  [role="option"][aria-selected="true"] {
     background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px;
+  }
+  @media (hover: hover) {
+    button:not(:where(#bus-map *, .segments *, :disabled, [aria-disabled="true"])):hover {
+      background: var(--accent-soft); color: var(--fg); border-color: var(--accent);
+    }
+    [role="option"]:not(:where(#bus-map *)):hover {
+      background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px;
+    }
   }
   .segments {
     display: grid; justify-self: start; justify-content: start; max-width: 100%;
@@ -128,15 +177,26 @@
     grid-row: 1; min-width: 44px; min-height: max(34px, 1.5em + 10px); border: 0;
     background: none; font-size: max(0.875rem, 14px); text-align: center; white-space: nowrap;
     border-radius: calc(var(--round) - 1px);
+    transition: scale 0.2s ease-out, background-color 0.2s ease-out, color 0.2s ease-out;
   }
   .segments button::after { inset: -5px 0; }
   .segments button:nth-of-type(1) { grid-column: 1; }
   .segments button:nth-of-type(2) { grid-column: 2; }
   .segments button:nth-of-type(3) { grid-column: 3; }
   .segments button:nth-of-type(4) { grid-column: 4; }
-  .segments button:is([aria-selected="true"], [aria-pressed="true"]) { color: var(--on-accent); }
+  .segments button:is([aria-selected="true"], [aria-pressed="true"]) { background: none; color: var(--on-accent); }
   .segments button:focus-visible { z-index: 1; }
-  .segment-mark { grid-row: 1; background: var(--accent); border-radius: calc(var(--round) - 1px); pointer-events: none; }
+  .segment-mark {
+    grid-row: 1; background: var(--accent); border-radius: calc(var(--round) - 1px); pointer-events: none;
+    transform-origin: 0 50%; transition: background-color 0.2s ease-out;
+  }
+  .segments:has(button:is([aria-selected="true"], [aria-pressed="true"]):not(:disabled, [aria-disabled="true"]):active) .segment-mark {
+    background: color-mix(in srgb, var(--accent) 80%, var(--fg));
+  }
+  .segment-mark.slide { animation: segment-slide 0.28s cubic-bezier(0.3, 0.8, 0.3, 1); }
+  @keyframes segment-slide { from { transform: translateX(var(--from-x)) scaleX(var(--from-scale)); } }
+  /* Initial selection (including a saved size or hash) has no colour fade. */
+  .segment-mark:not(.slide) ~ button { transition-property: scale, background-color; }
   #font-sizes button { padding-inline: var(--gap-in); }
 
   #journey-list:empty, #timetable-list:empty, #result-count:empty { display: none; }
@@ -197,8 +257,25 @@
     font: 700 1rem/1.5 var(--font-ui); padding-inline: var(--gap-in);
     border-radius: var(--round); margin-bottom: var(--gap-in);
   }
+  [role="tabpanel"].enter, dialog[open], dialog[open]::backdrop, #map-frame.is-full {
+    animation: page-in 0.18s ease-out;
+  }
+  @keyframes page-in { from { opacity: 0; } }
+  #planner.enter { animation: planner-in 0.2s ease-out; }
+  @keyframes planner-in { from { transform: translateY(-8px); opacity: 0; } }
+  #from-stop.swap { animation: swap-from 0.2s ease-out; }
+  #to-stop.swap { animation: swap-to 0.2s ease-out; }
+  @keyframes swap-from { from { transform: translateY(8px); } }
+  @keyframes swap-to { from { transform: translateY(-8px); } }
+  .field input.marked { animation: field-mark 0.4s ease-out; }
+  @keyframes field-mark { from { background-color: var(--accent-soft); } }
+  ol.enter > .journey:nth-child(-n+4), #tomorrow-first.enter { animation: card-in 0.2s ease-out backwards; }
+  ol.enter > .journey:nth-child(2) { animation-delay: 0.04s; }
+  ol.enter > .journey:nth-child(3) { animation-delay: 0.08s; }
+  ol.enter > .journey:nth-child(4) { animation-delay: 0.12s; }
+  @keyframes card-in { from { transform: translateY(8px); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+    *, *::before, *::after, *::backdrop { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
   }
 </style>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&amp;display=swap" rel="stylesheet" media="print" onload="this.media='all'">

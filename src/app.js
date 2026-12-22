@@ -29,8 +29,12 @@
   var timeEdited = false;
   var refreshTimer = null;
   var journeyList = document.getElementById('journey-list');
+  var nowPanel = document.getElementById('now');
   var timetable = document.getElementById('timetable');
   var timetableList = document.getElementById('timetable-list');
+  var lastTrip = null;
+  var infoObserver = null;
+  var infoIcons = {};
   var timetableScrollPending = false;
   var status = document.getElementById('result-status');
   const NO_ROUTE = '환승 1번으로는 갈 수 없어요';
@@ -82,6 +86,50 @@
     return document.getElementById('ico-' + name).content.firstElementChild.cloneNode(true);
   }
 
+  function playIcon(svg) {
+    svg.classList.remove('play');
+    svg.getBoundingClientRect();
+    svg.classList.add('play');
+  }
+
+  // A minute refresh rebuilds the rows. Keep each unseen SVG (and its
+  // observation) attached to the same role, but never reinsert a playing SVG.
+  function infoIcon(name) {
+    if (!infoIcons[name] || infoIcons[name].classList.contains('play')) infoIcons[name] = icon(name);
+    return infoIcons[name];
+  }
+
+  function stopWatchingIcons() {
+    if (!infoObserver) return;
+    infoObserver.disconnect();
+    infoObserver.takeRecords();
+  }
+
+  function watchInfoIcons() {
+    stopWatchingIcons();
+    if (!window.IntersectionObserver || timetable.hidden || document.getElementById('last-buses').hidden) return;
+    if (!infoObserver) {
+      infoObserver = new IntersectionObserver(function (entries, observer) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting || !timetable.contains(entry.target) || entry.target.classList.contains('play')) return;
+          observer.unobserve(entry.target);
+          playIcon(entry.target);
+        });
+      });
+    }
+    timetable.querySelectorAll('.ico-info').forEach(function (svg) {
+      svg.classList.remove('play');
+      infoObserver.observe(svg);
+    });
+  }
+
+  function markChanged(input, previous) {
+    if (planner.hidden || input.value === previous) return;
+    input.classList.remove('marked', 'swap');
+    input.getBoundingClientRect();
+    input.classList.add('marked');
+  }
+
   function notice(id, text) {
     var node = document.getElementById(id);
     node.textContent = text;
@@ -105,17 +153,32 @@
       parts.find(function (part) { return part.type === 'minute'; }).value;
   }
 
-  function placeMark(segments, column) {
-    segments.querySelector('.segment-mark').style.gridColumn = column;
+  function slideMark(segments, column, instant) {
+    var mark = segments.querySelector('.segment-mark');
+    if (instant) {
+      mark.classList.remove('slide');
+      mark.style.gridColumn = column;
+      return;
+    }
+    if (mark.style.gridColumnStart === String(column)) return;
+    // Measure the visible mark, including a slide interrupted by another press.
+    var before = mark.getBoundingClientRect();
+    mark.classList.remove('slide');
+    mark.style.gridColumn = column;
+    var after = mark.getBoundingClientRect();
+    if (!before.width || !after.width) return;
+    mark.style.setProperty('--from-x', before.left - after.left + 'px');
+    mark.style.setProperty('--from-scale', before.width / after.width);
+    mark.classList.add('slide');
   }
 
-  function displayFontSize(value) {
-    if (!['small', 'normal', 'large', 'largest'].includes(value)) value = 'normal';
+  function displayFontSize(value, instant) {
+    var sizes = ['small', 'normal', 'large', 'largest'];
+    if (!sizes.includes(value)) value = 'normal';
     document.documentElement.dataset.fontSize = value;
-    sizeButtons.forEach(function (button, i) {
-      var selected = button.dataset.size === value;
-      button.setAttribute('aria-pressed', String(selected));
-      if (selected) placeMark(button.parentElement, i + 1);
+    slideMark(document.getElementById('font-sizes'), sizes.indexOf(value) + 1, instant || !settings.open);
+    sizeButtons.forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button.dataset.size === value));
     });
     return value;
   }
@@ -163,7 +226,11 @@
       var stop = index.stopsById[id];
       var button = element('button', '', stop.name);
       button.type = 'button';
-      button.addEventListener('click', function () { selectStop(toInput, stop); });
+      button.addEventListener('click', function () {
+        var previous = toInput.value;
+        selectStop(toInput, stop);
+        markChanged(toInput, previous);
+      });
       recentTo.appendChild(button);
     });
   }
@@ -207,20 +274,41 @@
     planner.hidden = !open;
     togglePlanner.setAttribute('aria-expanded', String(open));
     if (moveFocus) togglePlanner.focus({ preventScroll: true });
+    if (!open) {
+      planner.classList.remove('enter');
+      planner.querySelectorAll('input').forEach(function (input) { input.classList.remove('marked', 'swap'); });
+      planner.querySelectorAll('.ico.play').forEach(function (svg) { svg.classList.remove('play'); });
+    } else if (action === 'toggle') {
+      planner.classList.add('enter');
+    }
+    updateLocationIcon();
   }
 
-  function showPage(name) {
-    if (!['now', 'timetable', 'map'].includes(name)) name = 'now';
-    var openingMap = name === 'map' && (mapPanel.hidden || !mapSession);
-    if (name === 'timetable' && timetable.hidden) timetableScrollPending = true;
-    tabs.forEach(function (tab, i) {
+  function showPage(name, instant) {
+    var pages = ['now', 'timetable', 'map'];
+    if (!pages.includes(name)) name = 'now';
+    var changed = document.getElementById(name).hidden;
+    var openingMap = name === 'map' && (changed || !mapSession);
+    if (name === 'timetable' && changed) timetableScrollPending = true;
+    // The click, popstate and hashchange can all select the same page.
+    slideMark(tabs[0].parentElement, pages.indexOf(name) + 1, instant);
+    tabs.forEach(function (tab) {
       var id = tab.getAttribute('aria-controls');
       var selected = id === name;
       tab.setAttribute('aria-selected', String(selected));
-      if (selected) placeMark(tab.parentElement, i + 1);
       tab.tabIndex = selected ? 0 : -1;
-      document.getElementById(id).hidden = !selected;
+      var panel = document.getElementById(id);
+      panel.hidden = !selected;
+      if (changed || instant) panel.classList.toggle('enter', selected && !instant);
     });
+    if (changed || instant) {
+      journeyList.classList.remove('enter');
+      tomorrow.classList.remove('enter');
+      timetableList.classList.remove('enter');
+      if (mapPanel.hidden) mapButton.querySelector('.ico').classList.remove('play');
+      if (!instant && name === 'timetable') watchInfoIcons();
+      else stopWatchingIcons();
+    }
     if (name !== 'map') displayMapFull(false);
     if (openingMap) showMap();
     if (name === 'timetable') scrollToNextBus();
@@ -280,7 +368,11 @@
     options = options || {};
     // A reload restores the history entry, but the new document starts in the small view.
     if (history.state && history.state.mapFull) history.replaceState(null, '');
-    displayFontSize(readStored(fontKey));
+    stopWatchingIcons();
+    infoObserver = null;
+    lastTrip = null;
+    timeEdited = false;
+    displayFontSize(readStored(fontKey), true);
     homeHint.hidden = !hasSiteManifest() || !homeHintNeeded({
       userAgent: options.userAgent ?? navigator.userAgent,
       standalone: options.standalone ?? (navigator.standalone === true ||
@@ -297,7 +389,7 @@
     recentIds = readRecent();
     renderRecent();
     updatePlanner('startup');
-    showHashPage();
+    showPage(location.hash.slice(1), true);
     refresh();
     updateRefreshTimer();
     try {
@@ -308,11 +400,19 @@
     requestLocation();
   }
 
+  function updateLocationIcon() {
+    var svg = locateButton.querySelector('.ico');
+    var busy = !planner.hidden && !locateButton.hidden && locateButton.getAttribute('aria-disabled') === 'true';
+    if (busy) svg.classList.remove('play');
+    svg.classList.toggle('busy', busy);
+  }
+
   function stopWaitingForLocation() {
     clearTimeout(locationFallbackTimer);
     locationFallbackTimer = null;
     locatingOnOpen = false;
     locateButton.removeAttribute('aria-disabled');
+    updateLocationIcon();
   }
 
   function finishLocationRequest() {
@@ -330,8 +430,10 @@
       return;
     }
     var request = ++locationRequest;
+    var byRider = !locatingOnOpen;
     // Native disabled would discard focus before a denial can redirect it.
     locateButton.setAttribute('aria-disabled', 'true');
+    updateLocationIcon();
     if (locatingOnOpen) {
       // The browser timeout excludes time spent waiting for permission. Show
       // the fallback without invalidating a later answer to this same request.
@@ -341,13 +443,21 @@
         if (!fromInput.value) showLocationFailure();
       }, OPEN_LOCATION_WAIT_MS);
     }
+    function landPin() {
+      if (byRider && !planner.hidden && !locateButton.hidden) playIcon(locateButton.querySelector('.ico'));
+    }
     function failed(error) {
-      if (request === locationRequest) locationFailed(error);
+      if (request !== locationRequest) return;
+      locationFailed(error);
+      landPin();
     }
     try {
       geolocation.getCurrentPosition(function (position) {
         if (request !== locationRequest) return;
+        var previous = fromInput.value;
         useLocation({ lat: position.coords.latitude, lng: position.coords.longitude });
+        if (byRider) markChanged(fromInput, previous);
+        landPin();
       }, failed, { timeout: 8000, maximumAge: 300000 });
     } catch (error) {
       failed(error);
@@ -379,7 +489,7 @@
       locationDistance = distance;
     }
     updatePlanner(far ? 'far' : 'location');
-    updateResults();
+    updateResults('location');
   }
 
   function showLocationFailure() {
@@ -388,7 +498,7 @@
     notice('location-warning', current || !fromInput.value ?
       '위치를 찾지 못했어요. 직접 골라 주세요' : '');
     updatePlanner('location');
-    updateResults();
+    updateResults('location');
   }
 
   function locationFailed(error) {
@@ -504,7 +614,7 @@
   function renderLast(containerId, iconName, title, from, to) {
     var container = document.getElementById(containerId);
     var heading = element('h2', 'with-ico', title);
-    heading.prepend(icon(iconName));
+    heading.prepend(infoIcon(iconName));
     container.replaceChildren(heading);
     container.appendChild(element('p', 'muted', from.name + ' 출발 · ' + to.name + ' 도착'));
     var last = engine.lastJourneys(index, from.id, to.id);
@@ -543,7 +653,7 @@
     var next = timetableList.querySelector('.journey:not(.past)');
     if (next) {
       var label = element('span', 'visually-hidden', '다음 버스');
-      next.querySelector('.journey-times').prepend(icon('bus'), label, ' ');
+      next.querySelector('.journey-times').prepend(infoIcon('bus'), label, ' ');
     }
     renderLastBuses(from, to);
     scrollToNextBus();
@@ -555,12 +665,28 @@
     notice('timetable-status', message);
   }
 
-  function updateResults() {
+  function updateResults(source) {
     // A delayed location result must not scroll the rider away from the planner.
     if (!planner.hidden) timetableScrollPending = false;
     var from = resolveInput(fromInput);
     var to = resolveInput(toInput);
+    var trip = { from: from && from.id, to: to && to.id, time: timeInput.value, edited: timeEdited };
+    // A moving clock isn't an edit. Returning from an edited time to "now" is.
+    // The first location answer (including a saved fallback) fills an empty screen.
+    var hadBuses = (!nowPanel.hidden && (firstBus || !tomorrow.hidden)) ||
+      (!timetable.hidden && timetableList.childElementCount);
+    var newTrip = lastTrip && (source !== 'location' || hadBuses) &&
+      (trip.from !== lastTrip.from || trip.to !== lastTrip.to ||
+        (trip.time !== lastTrip.time && (trip.edited || lastTrip.edited)));
+    // A time picker can fire input and change together. Keep the cards and
+    // their current entrance when the second event commits the same edit.
+    if (source === 'time' && lastTrip && lastTrip.edited && !newTrip) return;
+    lastTrip = trip;
     firstBus = renderResults(from, to);
+    journeyList.classList.toggle('enter', !!(newTrip && !nowPanel.hidden && firstBus));
+    tomorrow.classList.toggle('enter', !!(newTrip && !nowPanel.hidden && !tomorrow.hidden));
+    timetableList.classList.toggle('enter', !!(newTrip && !timetable.hidden && timetableList.childElementCount));
+    if (newTrip && !timetable.hidden) watchInfoIcons();
     drawMap();
   }
 
@@ -909,6 +1035,7 @@
     document.querySelector('#bus-app > header').inert = on;
     document.querySelector('[role="tablist"]').inert = on;
     drawMap(true);
+    if (!mapPanel.hidden) playIcon(mapButton.querySelector('.ico'));
   }
 
   function setMapFull(on) {
@@ -930,6 +1057,9 @@
   document.getElementById('swap-stops').appendChild(icon('swap'));
   mapButton.appendChild(icon('expand'));
 
+  // iPhone Safari needs a touchstart listener on an ancestor to apply :active.
+  document.getElementById('bus-app').addEventListener('touchstart', function () {}, { passive: true });
+
   data.timetables.meta.sources.forEach(function (source) {
     var item = element('li');
     var link = element('a', '', source.line + ' · ' + source.revision + ' 개정');
@@ -950,12 +1080,26 @@
   togglePlanner.addEventListener('click', function () {
     updatePlanner('toggle');
   });
-  document.getElementById('open-settings').addEventListener('click', function () { settings.showModal(); });
-  document.getElementById('close-settings').addEventListener('click', function () { settings.close(); });
+  function closeSettings() {
+    settings.close();
+    settings.querySelector('.segment-mark').classList.remove('slide');
+    settings.querySelector('.ico').classList.remove('play');
+    playIcon(document.querySelector('#open-settings .ico'));
+  }
+  document.getElementById('open-settings').addEventListener('click', function () {
+    settings.showModal();
+    this.querySelector('.ico').classList.remove('play');
+    playIcon(document.querySelector('#close-settings .ico'));
+  });
+  document.getElementById('close-settings').addEventListener('click', closeSettings);
+  settings.addEventListener('cancel', function (event) {
+    event.preventDefault();
+    closeSettings();
+  });
   sizeButtons.forEach(function (button) {
     button.addEventListener('click', function () { applyFontSize(button.dataset.size); });
   });
-  tabs.forEach(function (tab, i) {
+  tabs.forEach(function (tab) {
     tab.addEventListener('click', function () {
       var name = tab.getAttribute('aria-controls');
       location.hash = name;
@@ -963,20 +1107,25 @@
       // Chrome clears focus when the hash targets a still-hidden panel.
       tab.focus({ preventScroll: true });
     });
-    tab.addEventListener('keydown', function (event) {
-      var next;
-      if (event.key === 'ArrowRight') next = (i + 1) % tabs.length;
-      else if (event.key === 'ArrowLeft') next = (i + tabs.length - 1) % tabs.length;
-      else if (event.key === 'Home') next = 0;
-      else if (event.key === 'End') next = tabs.length - 1;
-      else return;
-      event.preventDefault();
-      tabs[next].focus();
-      tabs[next].click();
+  });
+  [tabs, sizeButtons].forEach(function (buttons) {
+    buttons.forEach(function (button, i) {
+      button.addEventListener('keydown', function (event) {
+        var next;
+        if (event.key === 'ArrowRight') next = (i + 1) % buttons.length;
+        else if (event.key === 'ArrowLeft') next = (i + buttons.length - 1) % buttons.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = buttons.length - 1;
+        else return;
+        event.preventDefault();
+        buttons[next].focus();
+        buttons[next].click();
+      });
     });
   });
   window.addEventListener('hashchange', showHashPage);
   window.addEventListener('popstate', function (event) {
+    if (settings.open) closeSettings();
     mapClosePending = false;
     var full = !!(event.state && event.state.mapFull && location.hash === '#map');
     if (full) showPage('map');
@@ -1009,7 +1158,7 @@
     timeInput.addEventListener(type, function () {
       timeEdited = true;
       updateRefreshTimer();
-      updateResults();
+      updateResults('time');
     });
   });
   document.getElementById('swap-stops').addEventListener('click', function () {
@@ -1018,17 +1167,31 @@
     fromInput.value = toInput.value;
     toInput.value = previous;
     stopsChanged(null, 'pick');
+    if (planner.hidden) return;
+    fromInput.classList.remove('swap', 'marked');
+    toInput.classList.remove('swap', 'marked');
+    playIcon(this.querySelector('.ico'));
+    fromInput.classList.add('swap');
+    toInput.classList.add('swap');
   });
   document.getElementById('time-now').addEventListener('click', function () {
+    var previous = timeInput.value;
     timeEdited = false;
     updateRefreshTimer();
     refresh();
+    markChanged(timeInput, previous);
   });
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible' && !timeEdited) refresh();
   });
   mapButton.addEventListener('click', function () {
     setMapFull(!mapFrame.classList.contains('is-full'));
+  });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && !settings.open && mapFrame.classList.contains('is-full')) {
+      event.preventDefault();
+      setMapFull(false);
+    }
   });
   locateButton.addEventListener('click', function () {
     if (locateButton.getAttribute('aria-disabled') !== 'true') requestLocation();

@@ -33,6 +33,30 @@
     assert(actual === expected, label + ': expected ' + expected + ', got ' + actual);
   }
 
+  var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // Inspect motion synchronously. Layout checks need the resting geometry, even
+  // when Chrome's virtual clock hasn't advanced since the click.
+  function finishMotion(root) {
+    root.getAnimations({ subtree: true }).forEach(function (animation) {
+      if (animation.effect.getComputedTiming().endTime !== Infinity) animation.finish();
+    });
+  }
+
+  function motion(node, name, duration, delay, iterations) {
+    var animations = node.getAnimations();
+    var label = (node.id || node.tagName) + ' ' + (name || 'at rest');
+    eq(animations.length, name && !reduced ? 1 : 0, label);
+    if (!animations.length) return;
+    var animation = animations[0];
+    eq(animation.animationName, name, label);
+    var timing = animation.effect.getComputedTiming();
+    eq(timing.duration, duration, label + ' duration');
+    eq(timing.delay, delay || 0, label + ' delay');
+    eq(timing.iterations, iterations || 1, label + ' iterations');
+    return animation;
+  }
+
   function failedLocation(code) {
     return { geolocation: { getCurrentPosition: function (ok, fail) { fail({ code: code }); } } };
   }
@@ -70,7 +94,7 @@
     });
   }
 
-  function clickTab(name, key) {
+  function waitForHash(name, action) {
     return new Promise(function (resolve, reject) {
       var timer = setTimeout(function () {
         window.removeEventListener('hashchange', changed);
@@ -81,6 +105,12 @@
         resolve();
       }
       window.addEventListener('hashchange', changed, { once: true });
+      action();
+    });
+  }
+
+  function clickTab(name, key) {
+    return waitForHash(name, function () {
       if (key) press(document.activeElement, key);
       else tab(name).click();
     });
@@ -468,6 +498,7 @@
     app.startup({ userAgent: 'iPhone', standalone: false, geolocation: timedOut.geolocation });
     checkLayouts(function (page) {
       var root = page === 'settings' ? byId('settings') : byId('bus-app');
+      finishMotion(root);
       sizes.forEach(function (size) {
         app.applyFontSize(size);
         root.querySelectorAll('button, input, a, [role="option"]').forEach(function (node) {
@@ -587,6 +618,7 @@
   test('ui: segment mark', async function () {
     function checkMark(chosen) {
       var group = chosen.parentElement;
+      finishMotion(group);
       var marks = group.querySelectorAll('.segment-mark');
       eq(marks.length, 1, 'one mark per group');
       var mark = marks[0];
@@ -646,6 +678,7 @@
     });
     assert(direct && direct.getBoundingClientRect().height <= 96, 'expected a compact direct bus without notes');
     function checkCards() {
+      finishMotion(byId('bus-app'));
       var previous;
       document.querySelectorAll('li.journey, .last-bus, #tomorrow-first').forEach(function (card) {
         if (!visible(card)) return;
@@ -784,7 +817,9 @@
     var svg = icons[0];
     assert(visible(svg) && svg.matches('svg[aria-hidden="true"]'), name + ' icon visibility');
     eq(host.firstChild, svg, name + ' icon first');
-    assert(svg.isEqualNode(byId('ico-' + name).content.firstElementChild), 'wrong icon for ' + name);
+    var drawing = svg.cloneNode(true);
+    drawing.classList.remove('play', 'busy');
+    assert(drawing.isEqualNode(byId('ico-' + name).content.firstElementChild), 'wrong icon for ' + name);
   }
 
   function checkIconButton(button, label, name) {
@@ -1720,15 +1755,23 @@
     app.startup(delayed);
     eq(byId('result-status').textContent, '위치 확인 중', 'first request pending');
     await waitForFallback();
+    assert(!byId('locate-me').querySelector('.busy'), 'busy after ten seconds');
     eq(byId('summary').textContent, '이동 출발 · 남해공용터미널 도착', 'saved origin after ten seconds');
+    motion(currentCards()[0]);
     assert(byId('location-warning').hidden && byId('planner').hidden, 'saved fallback should be silent');
     arrive(position(sangju));
     eq(byId('summary').textContent, '상주(약 10m) 출발 · 남해공용터미널 도착', 'late success ignored');
+    motion(currentCards()[0], 'card-in', 200);
     eq(localStorage.getItem(fromKey), '이동', 'late success saved a location');
 
     localStorage.removeItem(fromKey);
     app.startup(delayed);
+    toggle().click();
+    motion(byId('locate-me').querySelector('.drop'), 'ico-search', 1000, 0, Infinity);
+    toggle().click();
     await waitForFallback();
+    motion(byId('locate-me').querySelector('.drop'));
+    assert(!byId('locate-me').querySelector('.busy'), 'visible fallback still searching');
     assert(visible(byId('planner')) && visible(byId('location-warning')), 'missing fallback needs planner');
     eq(byId('location-warning').textContent, failureMessage, 'unanswered permission notice');
     app.setStops('지족', '남해공용터미널');
@@ -2250,6 +2293,417 @@
     }), 'missing approximate stop label');
   });
 
+  function checkCardMotion() {
+    var cards = currentCards();
+    assert(cards.length >= 5, 'need a fifth card outside the stagger');
+    cards.forEach(function (card, i) {
+      var animation = motion(card, i < 4 ? 'card-in' : null, 200, 40 * i);
+      if (animation) {
+        assert(animation.effect.getComputedTiming().endTime <= 320, 'late card ' + i);
+        eq(new DOMMatrix(animation.effect.getKeyframes()[0].transform).m42, 8, 'card offset');
+      }
+    });
+  }
+
+  test('ui: cards enter on a new trip', function () {
+    app.setStops('남해공용터미널', '지족');
+    app.setStops('남해공용터미널', '상주');
+    checkCardMotion();
+    app.setStops('남해공용터미널', '상주');
+    eq(byId('journey-list').getAnimations({ subtree: true }).length, 0, 'same route');
+    var time = byId('departure-time');
+    time.value = '08:05';
+    time.dispatchEvent(new Event('input'));
+    checkCardMotion();
+    var first = currentCards()[0];
+    var entrance = motion(first, 'card-in', 200);
+    time.dispatchEvent(new Event('change'));
+    eq(motion(currentCards()[0], 'card-in', 200), entrance, 'same edit committed twice');
+    byId('time-now').click();
+    checkCardMotion();
+    app.showPage('map');
+    app.showPage('now');
+    eq(byId('journey-list').getAnimations({ subtree: true }).length, 0, 'returning to old cards');
+  });
+
+  test('ui: minute refresh does not animate', function () {
+    var minute = '08:00';
+    app.setClock(function () { return minute; });
+    app.setStops('남해공용터미널', '상주');
+    minute = '08:01';
+    app.refresh();
+    eq(currentCards()[0].querySelector('.wait').textContent, '29분 남음', 'minute changed');
+    eq(byId('journey-list').getAnimations({ subtree: true }).length, 0, 'minute refresh');
+    app.refresh();
+    eq(byId('journey-list').getAnimations({ subtree: true }).length, 0, 'plain refresh');
+  });
+
+  test('ui: startup does not animate', function () {
+    localStorage.setItem(fromKey, '남해공용터미널');
+    localStorage.setItem(toKey, '상주');
+    localStorage.setItem(fontKey, 'large');
+    ['map', 'timetable', 'now'].forEach(function (page) {
+      history.replaceState(null, '', '#' + page);
+      app.startup(timedOut);
+      checkPage(page);
+      eq(byId('bus-app').getAnimations({ subtree: true }).length, 0, 'startup #' + page);
+      assert(!byId('bus-app').querySelector('.slide, .enter, .play'), 'startup left motion armed');
+    });
+    currentCards();
+    byId('open-settings').click();
+    motion(byId('font-sizes').querySelector('.segment-mark'));
+    byId('close-settings').click();
+  });
+
+  test('ui: every button has a press motion', function () {
+    localStorage.removeItem(homeHintKey);
+    app.startup({ userAgent: 'iPhone', standalone: false, geolocation: timedOut.geolocation });
+    // A synthetic click can't hold :active. Match the actual rule against each
+    // control with only that pseudo-class removed, including dynamic options.
+    var rules = Array.from(document.querySelector('style').sheet.cssRules).filter(function (rule) {
+      return rule.selectorText?.includes(':active') && rule.style.scale === '0.97';
+    });
+    eq(rules.length, 1, 'shared press rule');
+    var active = rules[0].selectorText.replaceAll(':active', '');
+    eq(rules[0].style.transitionDuration, '0.08s', 'press duration');
+    assert(rules[0].style.backgroundColor.includes('--accent-soft'), 'pressed surface');
+    assert(rules[0].style.borderColor.includes('--accent'), 'pressed border');
+    var seen = new Set();
+    checkLayouts(function (page) {
+      var root = page === 'settings' ? byId('settings') : byId('bus-app');
+      root.querySelectorAll('button, a, [role="option"]').forEach(function (node) {
+        if (!visible(node) || node.closest('#bus-map')) return;
+        seen.add(node);
+        var style = getComputedStyle(node);
+        var scale = style.transitionProperty.split(', ').indexOf('scale');
+        eq(node.matches(active), true, 'missing :active on ' + (node.id || node.textContent));
+        if (reduced) eq(style.transitionDuration, '0s', 'reduced press');
+        else {
+          assert(scale >= 0, 'missing scale on ' + (node.id || node.textContent));
+          eq(style.transitionDuration.split(', ')[scale], '0.2s', 'release duration');
+        }
+      });
+    });
+    ['#home-hint button', '#map-full', '#source-list a', '#recent-to button', '[role="option"]'].forEach(function (selector) {
+      assert(Array.from(seen).some(function (node) { return node.matches(selector); }), 'untested ' + selector);
+    });
+    var button = document.createElement('button');
+    button.disabled = true;
+    assert(!button.matches(active), 'disabled press');
+    button.disabled = false;
+    button.setAttribute('aria-disabled', 'true');
+    assert(!button.matches(active), 'aria-disabled press');
+    button.removeAttribute('aria-disabled');
+    byId('bus-map').appendChild(button);
+    try { assert(!button.matches(active), 'SDK press'); } finally { button.remove(); }
+  });
+
+  test('ui: segment mark slides', async function () {
+    var mark = tab('now').parentElement.querySelector('.segment-mark');
+    motion(mark);
+    var changed = clickTab('timetable');
+    var slide = motion(mark, 'segment-slide', 280);
+    var fade = motion(byId('timetable'), 'page-in', 180);
+    // Freeze both effects mid-flight before the second showPage from hashchange.
+    [slide, fade].forEach(function (animation) {
+      if (animation) { animation.pause(); animation.currentTime = 70; }
+    });
+    var midway = mark.getBoundingClientRect();
+    await changed;
+    eq(document.activeElement, tab('timetable'), 'click focus after hashchange');
+    tab('timetable').click();
+    eq(motion(mark, 'segment-slide', 280), slide, 'hashchange or repeat restarted slide');
+    eq(motion(byId('timetable'), 'page-in', 180), fade, 'hashchange or repeat restarted page');
+    if (slide) {
+      eq(slide.currentTime, 70, 'slide shifted');
+      eq(fade.currentTime, 70, 'page shifted');
+      eq(mark.getBoundingClientRect().left, midway.left, 'mark jumped');
+    }
+    var arrow = clickTab('map', 'ArrowRight');
+    var next = motion(mark, 'segment-slide', 280);
+    if (next) {
+      assert(next !== slide, 'second selection kept old slide');
+      next.pause();
+      next.currentTime = 0;
+      var start = mark.getBoundingClientRect();
+      assert(Math.abs(start.left - midway.left) < 1 && Math.abs(start.width - midway.width) < 1,
+        'interrupted slide did not continue from visible mark');
+    }
+    await arrow;
+    eq(document.activeElement, tab('map'), 'arrow focus after hashchange');
+    eq(motion(mark, 'segment-slide', 280), next, 'arrow slide after hashchange');
+    finishMotion(mark);
+    tab('map').click();
+    motion(mark);
+    await waitForHash('timetable', function () { history.back(); });
+    checkPage('timetable');
+    motion(mark, 'segment-slide', 280);
+    motion(byId('timetable'), 'page-in', 180);
+    await waitForHash('map', function () { history.forward(); });
+    checkPage('map');
+    motion(mark, 'segment-slide', 280);
+    motion(byId('map'), 'page-in', 180);
+    byId('open-settings').click();
+    var sizesMark = byId('font-sizes').querySelector('.segment-mark');
+    var old = byId('font-sizes').querySelector('[aria-pressed="true"]');
+    byId('font-sizes').querySelector('[data-size="largest"]').click();
+    var sizeSlide = motion(sizesMark, 'segment-slide', 280);
+    if (sizeSlide) {
+      sizeSlide.currentTime = 0;
+      var rect = sizesMark.getBoundingClientRect();
+      var expected = old.getBoundingClientRect();
+      assert(Math.abs(rect.left - expected.left) < 1 && Math.abs(rect.width - expected.width) < 1,
+        'font slide measured before resize');
+    }
+    press(byId('font-sizes').querySelector('[data-size="largest"]'), 'ArrowLeft');
+    eq(document.documentElement.dataset.fontSize, 'large', 'size via arrow');
+    motion(sizesMark, 'segment-slide', 280);
+    byId('close-settings').click();
+    app.applyFontSize('small');
+    byId('open-settings').click();
+    motion(sizesMark);
+  });
+
+  function checkCloseIcon(id) {
+    motion(byId(id).querySelector('.draw'), 'ico-draw', 350);
+    motion(byId(id).querySelector('.draw-late'), 'ico-draw', 200, 250);
+  }
+
+  test('ui: icons move once per press', async function () {
+    app.setStops('남해공용터미널', '상주');
+    toggle().click();
+    var swap = byId('swap-stops');
+    swap.click();
+    var up = motion(swap.querySelector('.go-up'), 'ico-go-up', 450);
+    motion(swap.querySelector('.go-down'), 'ico-go-down', 450);
+    swap.click();
+    var again = motion(swap.querySelector('.go-up'), 'ico-go-up', 450);
+    if (!reduced) assert(again !== up, 'swap icon did not restart');
+    byId('open-settings').click();
+    checkCloseIcon('close-settings');
+    byId('close-settings').click();
+    var gear = byId('open-settings').querySelector('.turn');
+    var turn = motion(gear, 'ico-turn', 500);
+    byId('open-settings').click();
+    byId('settings').dispatchEvent(new Event('cancel', { cancelable: true }));
+    assert(!byId('settings').open, 'settings cancel');
+    var second = motion(gear, 'ico-turn', 500);
+    if (!reduced) assert(second !== turn, 'cancel did not restart gear');
+    await openMap();
+    var full = byId('map-full');
+    full.click();
+    checkCloseIcon('map-full');
+    await waitForBack(function () { full.click(); });
+    motion(full.querySelector('.corner'), 'ico-spread', 350);
+    full.click();
+    await waitForBack(function () { press(full, 'Escape'); });
+    motion(full.querySelector('.corner'), 'ico-spread', 350);
+    app.showPage('now');
+    app.showPage('map');
+    motion(full.querySelector('.corner'));
+    finishMotion(byId('bus-app'));
+    app.refresh();
+    document.querySelectorAll('.ico').forEach(function (svg) {
+      eq(svg.getAnimations({ subtree: true }).length, 0, 'refresh moved an icon');
+    });
+  });
+
+  test('ui: place icon while locating', function () {
+    var ok, fail;
+    var locate = byId('locate-me');
+    var svg = locate.querySelector('svg');
+    app.startup({ geolocation: { getCurrentPosition: function (success, failure) {
+      ok = success; fail = failure;
+    } } });
+    fail({ code: 3 });
+    if (byId('planner').hidden) toggle().click();
+    function request() {
+      locate.click();
+      assert(svg.classList.contains('busy'), 'missing busy pin');
+      motion(svg.querySelector('.drop'), 'ico-search', 1000, 0, Infinity);
+      motion(svg.querySelector('.land'), 'ico-shadow', 1000, 0, Infinity);
+    }
+    function stopped() {
+      assert(!svg.classList.contains('busy'), 'busy pin after response');
+      assert(svg.getAnimations({ subtree: true }).every(function (animation) {
+        return animation.effect.getTiming().iterations === 1;
+      }), 'pin still repeating');
+    }
+    request();
+    ok(position(sangju));
+    stopped();
+    motion(svg.querySelector('.drop'), 'ico-drop', 450);
+    motion(svg.querySelector('.land'), 'ico-land', 300, 300);
+    [2, 3, 1].forEach(function (code) {
+      request();
+      fail({ code: code });
+      stopped();
+    });
+    assert(locate.hidden, 'denied pin visible');
+  });
+
+  test('ui: information icons play on first sight only', function () {
+    var original = window.IntersectionObserver;
+    var watched = new Set();
+    var notify, observers = 0, observations = 0;
+    // Deliver intersections explicitly, without waiting for a frame or depending
+    // on which rows fit in the viewport at a particular font size.
+    window.IntersectionObserver = function (callback) {
+      observers++;
+      var observer = this;
+      notify = function (entries) { callback(entries, observer); };
+      this.observe = function (node) { watched.add(node); observations++; };
+      this.unobserve = function (node) { watched.delete(node); };
+      this.disconnect = function () { watched.clear(); };
+      this.takeRecords = function () { return []; };
+    };
+    function reveal(id, selector, name, duration) {
+      var svg = byId(id).querySelector('.ico-info');
+      assert(watched.has(svg), 'not watching ' + id);
+      notify([{ target: svg, isIntersecting: false }]);
+      motion(svg.querySelector(selector));
+      notify([{ target: svg, isIntersecting: true }]);
+      motion(svg.querySelector(selector), name, duration);
+      assert(!watched.has(svg), 'still watching ' + id);
+    }
+    try {
+      app.startup(timedOut);
+      noonTimetable();
+      eq(watched.size, 3, 'three pending icons');
+      reveal('timetable-list', '.drive', 'ico-drive', 700);
+      var before = observations;
+      app.refresh();
+      eq(observations, before, 'refresh re-armed observer');
+      eq(watched.size, 2, 'lost unseen icons');
+      motion(byId('timetable-list').querySelector('.drive'));
+      reveal('last-outbound', '.rise', 'ico-rise', 600);
+      motion(byId('last-outbound').querySelector('.twinkle'), 'ico-twinkle', 400, 450);
+      reveal('last-return', '.draw', 'ico-draw', 350);
+      eq(watched.size, 0, 'all seen');
+      app.showPage('timetable');
+      eq(watched.size, 0, 'same page re-armed');
+      app.showPage('now');
+      app.showPage('timetable');
+      eq(watched.size, 3, 'reopened timetable');
+      motion(byId('last-return').querySelector('.draw'));
+      reveal('last-return', '.draw', 'ico-draw', 350);
+      app.setStops('남해공용터미널', '상주');
+      eq(watched.size, 3, 'changed trip');
+      eq(observers, 1, 'observer count');
+      window.IntersectionObserver = undefined;
+      app.startup(timedOut);
+      noonTimetable();
+      eq(byId('timetable').querySelectorAll('.ico-info.play').length, 0, 'no observer fallback');
+    } finally {
+      window.IntersectionObserver = original;
+    }
+  });
+
+  test('ui: swap moves both fields', function () {
+    app.setStops('남해공용터미널', '상주');
+    toggle().click();
+    var from = byId('from-stop'), to = byId('to-stop');
+    function swap() {
+      byId('swap-stops').click();
+      var origin = motion(from, 'swap-from', 200);
+      var destination = motion(to, 'swap-to', 200);
+      if (!reduced) {
+        var y1 = new DOMMatrix(origin.effect.getKeyframes()[0].transform).m42;
+        var y2 = new DOMMatrix(destination.effect.getKeyframes()[0].transform).m42;
+        assert(y1 > 0 && y2 < 0, 'old origin must travel down, old destination up');
+      }
+      return origin;
+    }
+    var first = swap();
+    eq(from.value, '상주', 'new origin');
+    eq(to.value, '남해공용터미널', 'new destination');
+    var second = swap();
+    if (!reduced) assert(first !== second, 'swap must restart');
+    checkCardMotion();
+    toggle().click();
+    toggle().click();
+    motion(from);
+    motion(to);
+  });
+
+  test('ui: changed field is marked', function () {
+    var from = byId('from-stop'), to = byId('to-stop'), time = byId('departure-time');
+    var arrive;
+    localStorage.setItem(toKey, '남해공용터미널');
+    app.startup({ geolocation: { getCurrentPosition: function (ok) { arrive = ok; } } });
+    toggle().click();
+    arrive(position(sangju));
+    motion(from);
+    motion(currentCards()[0]);
+    app.setStops('이동', '지족');
+    app.setStops('이동', '남해공용터미널');
+    function marked(field) {
+      [from, to, time].forEach(function (input) {
+        motion(input, field === input ? 'field-mark' : null, 400);
+      });
+      finishMotion(byId('planner'));
+    }
+    byId('recent-to').children[1].click();
+    eq(to.value, '지족', 'picked recent destination');
+    var first = motion(to, 'field-mark', 400);
+    byId('recent-to').children[1].click();
+    var second = motion(to, 'field-mark', 400);
+    if (!reduced) assert(first !== second, 'second destination must restart the mark');
+    marked(to);
+    byId('recent-to').firstElementChild.click();
+    marked(null);
+    byId('locate-me').click();
+    arrive(position(sangju));
+    eq(from.value, '상주', 'location picked');
+    marked(from);
+    time.value = '10:00';
+    time.dispatchEvent(new Event('input'));
+    byId('time-now').click();
+    eq(time.value, '08:00', 'time restored');
+    marked(time);
+    byId('time-now').click();
+    marked(null);
+    localStorage.removeItem(toKey);
+    app.startup(timedOut);
+    byId('recent-to').firstElementChild.click();
+    assert(byId('planner').hidden, 'valid pick should collapse automatic planner');
+    toggle().click();
+    marked(null);
+  });
+
+  test('ui: screens and planner animate on open only', function () {
+    function fade(node) {
+      motion(node, 'page-in', 180);
+      if (node !== byId('settings')) eq(getComputedStyle(node).transform, 'none', 'opacity only');
+    }
+    app.showPage('timetable');
+    fade(byId('timetable'));
+    app.showPage('now');
+    assert(byId('timetable').hidden, 'old page still visible');
+    fade(byId('now'));
+    var planner = byId('planner');
+    toggle().click();
+    var opening = motion(planner, 'planner-in', 200);
+    if (opening) eq(new DOMMatrix(opening.effect.getKeyframes()[0].transform).m42, -8, 'planner offset');
+    toggle().click();
+    assert(planner.hidden, 'planner still visible');
+    motion(planner);
+    byId('open-settings').click();
+    var settings = byId('settings');
+    fade(settings);
+    eq(getComputedStyle(settings, '::backdrop').animationName, reduced ? 'none' : 'page-in', 'backdrop');
+    byId('close-settings').click();
+    assert(!settings.open, 'settings still open');
+    app.showPage('map');
+    fade(byId('map'));
+    byId('map-full').click();
+    fade(byId('map-frame'));
+    return waitForBack(function () { history.back(); }).then(function () {
+      motion(byId('map-frame'));
+      motion(byId('map-full').querySelector('.corner'), 'ico-spread', 350);
+    });
+  });
+
   async function run() {
     var failures = [];
     if (window.innerWidth !== 360) failures.push('FAIL ui: viewport width: expected 360, got ' + window.innerWidth);
@@ -2281,6 +2735,8 @@
           app.startup(timedOut);
           if (!byId('planner').hidden) toggle().click();
           if (previousClock) app.setClock(previousClock);
+          document.querySelectorAll('#bus-app .ico.play').forEach(function (svg) { svg.classList.remove('play'); });
+          document.getAnimations().forEach(function (animation) { animation.cancel(); });
           app.setKakaoLoader(previousLoader);
           window.NAMHAE_KAKAO_KEY = originalKey;
         }
