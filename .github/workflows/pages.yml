@@ -1,0 +1,65 @@
+name: Test and deploy GitHub Pages
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Install Korean fonts for layout checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Run Python tests
+        run: python -I -m unittest discover -s tests -p "test_*.py"
+      - name: Test the route engine
+        run: CHROME=google-chrome bash scripts/run_js_tests.sh
+      - name: Test the UI
+        run: CHROME=google-chrome bash scripts/run_ui_tests.sh
+      - name: Test the UI with reduced motion
+        run: REDUCED_MOTION=1 CHROME=google-chrome bash scripts/run_ui_tests.sh
+      - name: Check stop pairs
+        if: hashFiles('scripts/run_pair_check.sh') != ''
+        run: CHROME=google-chrome bash scripts/run_pair_check.sh
+
+  build:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - run: python -I scripts/build.py
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/
+
+  deploy:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

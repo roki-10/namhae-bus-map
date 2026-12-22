@@ -5,6 +5,7 @@ import importlib.util
 from html.parser import HTMLParser
 import json
 from pathlib import Path
+import re
 import shutil
 import struct
 import tempfile
@@ -235,6 +236,61 @@ class SingleFileBuildTest(unittest.TestCase):
         (fixture / "src/app.js").write_text("/*DATA*/", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Unreplaced placeholder"):
             BUILDER.build(fixture, self.folder / "remaining.html")
+
+
+class PagesWorkflowTest(unittest.TestCase):
+    def test_pages_workflow(self):
+        workflow = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
+        header, jobs = workflow.split("\njobs:\n")
+        self.assertIn("\non:\n  pull_request:\n  push:\n    branches: [main]\n", header)
+        self.assertIn("\npermissions:\n  contents: read\n", header)
+
+        # Split only at job names, keeping step conditions and permissions in their job.
+        sections = re.split(r"(?m)^  ([\w-]+):$", jobs)
+        self.assertEqual(sections[1::2], ["test", "build", "deploy"])
+        test, build, deploy = sections[2::2]
+        for job in (test, build):
+            self.assertIn("uses: actions/checkout@", job)
+            self.assertIn("uses: actions/setup-python@", job)
+        for action in re.findall(r"(?m)^ +(?:- )?uses: (.+)$", workflow):
+            self.assertRegex(
+                action, r"^actions/(checkout|setup-python|upload-pages-artifact|deploy-pages)@v\d+$"
+            )
+
+        self.assertIn("    runs-on: ubuntu-latest\n", test)
+        self.assertNotIn("\n    if:", test)
+        # Check the order too: fonts must be installed before the layout checks.
+        steps = [line.strip() for line in test.splitlines()]
+        for step in (
+            "sudo apt-get update",
+            "sudo apt-get install -y fonts-noto-cjk",
+            'run: python -I -m unittest discover -s tests -p "test_*.py"',
+            "run: CHROME=google-chrome bash scripts/run_js_tests.sh",
+            "run: CHROME=google-chrome bash scripts/run_ui_tests.sh",
+            "run: REDUCED_MOTION=1 CHROME=google-chrome bash scripts/run_ui_tests.sh",
+            "if: hashFiles('scripts/run_pair_check.sh') != ''",
+            "run: CHROME=google-chrome bash scripts/run_pair_check.sh",
+        ):
+            self.assertIn(step, steps)
+            steps = steps[steps.index(step) + 1:]
+        self.assertEqual(test.count("bash scripts/run_ui_tests.sh"), 2)
+
+        guard = "    if: github.event_name == 'push' && github.ref == 'refs/heads/main'\n"
+        for job, needs in ((build, "test"), (deploy, "build")):
+            self.assertIn(f"    needs: {needs}\n", job)
+            self.assertIn(guard, job)
+        self.assertNotRegex(header + test + build, r"\b(?:pages|id-token):\s*write\b")
+        self.assertIn("    permissions:\n      pages: write\n      id-token: write\n", deploy)
+        self.assertIn("run: python -I scripts/build.py", build)
+        self.assertIn("uses: actions/upload-pages-artifact@", build)
+        self.assertIn("path: site/\n", build)
+        self.assertNotIn("actions/upload-pages-artifact", test + deploy)
+        self.assertNotIn("actions/deploy-pages", test + build)
+        self.assertIn("concurrency:\n      group: pages\n      cancel-in-progress: false", deploy)
+        self.assertIn("environment:\n      name: github-pages", deploy)
+        self.assertIn("url: ${{ steps.deployment.outputs.page_url }}", deploy)
+        self.assertIn("id: deployment", deploy)
+        self.assertIn("uses: actions/deploy-pages@", deploy)
 
 
 if __name__ == "__main__":

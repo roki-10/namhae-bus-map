@@ -6,14 +6,20 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CHROME="${CHROME:-/c/Program Files/Google/Chrome/Application/chrome.exe}"
+PYTHON="${PYTHON:-python}"
+CHROME_FLAGS=()
+if [[ "$OSTYPE" == linux* && -v CI ]]; then
+  CHROME_FLAGS+=(--no-sandbox)
+fi
 
 cd "$ROOT" || exit 1
-python -I -c '
+URL="$("$PYTHON" -I -c '
 from pathlib import Path
 from runpy import run_path
 root = Path.cwd()
 run_path("scripts/build.py")["build_ui_test"](root, root / "build" / "ui-test.html")
-' || { echo "FAIL build_ui_test: could not build test page"; exit 1; }
+print((root / "build" / "ui-frame.html").as_uri())
+')" || { echo "FAIL build_ui_test: could not build test page"; exit 1; }
 
 cat > build/ui-frame.html <<'HTML' || { echo "FAIL ui-frame: could not write parent page"; exit 1; }
 <!doctype html>
@@ -33,20 +39,17 @@ HTML
 PROFILE_DIR="$(mktemp -d)" || exit 1
 trap 'rm -rf -- "$PROFILE_DIR"' EXIT
 if command -v cygpath >/dev/null 2>&1; then
-  WIN_ROOT="$(cygpath -m "$ROOT")"
   WIN_PROFILE="$(cygpath -w "$PROFILE_DIR")"
 else
-  WIN_ROOT="$ROOT"
   WIN_PROFILE="$PROFILE_DIR"
 fi
-URL="file:///$(printf '%s' "${WIN_ROOT#/}" | sed 's/ /%20/g')/build/ui-frame.html"
 
 MOTION_FLAG=--force-prefers-no-reduced-motion
 if [ "${REDUCED_MOTION:-0}" = 1 ]; then
   MOTION_FLAG=--force-prefers-reduced-motion
 fi
 
-DOM="$(timeout 120s "$CHROME" --headless=new --disable-gpu --no-first-run \
+DOM="$(timeout 120s "$CHROME" "${CHROME_FLAGS[@]}" --headless=new --disable-gpu --no-first-run \
   "$MOTION_FLAG" --window-size=600,900 --virtual-time-budget=90000 \
   --user-data-dir="$WIN_PROFILE" --dump-dom "$URL" 2>/dev/null)" || {
   if [ "$?" -eq 124 ]; then

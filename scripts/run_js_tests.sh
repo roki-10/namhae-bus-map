@@ -5,32 +5,31 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-CHROME="/c/Program Files/Google/Chrome/Application/chrome.exe"
-
-# Optional build step (added in a later task); skipped silently when absent.
-if [ -f "$ROOT/scripts/emit_data_js.py" ]; then
-  python -I "$ROOT/scripts/emit_data_js.py" || exit 1
+CHROME="${CHROME:-/c/Program Files/Google/Chrome/Application/chrome.exe}"
+PYTHON="${PYTHON:-python}"
+CHROME_FLAGS=()
+if [[ "$OSTYPE" == linux* && -v CI ]]; then
+  CHROME_FLAGS+=(--no-sandbox)
 fi
 
-# Convert the repo path to a Windows form usable in a file:// URL.
-if command -v cygpath >/dev/null 2>&1; then
-  WIN_ROOT="$(cygpath -m "$ROOT")"
-else
-  WIN_ROOT="$ROOT"
-fi
-URL="file:///$(printf '%s' "$WIN_ROOT" | sed 's/ /%20/g')/tests/engine.test.html"
+cd "$ROOT" || exit 1
+"$PYTHON" -I scripts/emit_data_js.py || exit 1
+URL="$("$PYTHON" -I -c '
+from pathlib import Path
+print((Path.cwd() / "tests" / "engine.test.html").as_uri())
+')" || exit 1
 
-PROFILE_DIR="$(mktemp -d)"
+PROFILE_DIR="$(mktemp -d)" || exit 1
+trap 'rm -rf -- "$PROFILE_DIR"' EXIT
 if command -v cygpath >/dev/null 2>&1; then
   WIN_PROFILE="$(cygpath -w "$PROFILE_DIR")"
 else
   WIN_PROFILE="$PROFILE_DIR"
 fi
 
-DOM="$(timeout 120s "$CHROME" --headless=new --disable-gpu --no-first-run \
+DOM="$(timeout 120s "$CHROME" "${CHROME_FLAGS[@]}" --headless=new --disable-gpu --no-first-run \
   --user-data-dir="$WIN_PROFILE" --dump-dom "$URL" 2>/dev/null)"
 CHROME_STATUS=$?
-rm -rf "$PROFILE_DIR"
 if [ "$CHROME_STATUS" -eq 124 ]; then
   echo "FAIL Chrome: no result within 120 seconds"
   exit 1

@@ -9,7 +9,7 @@ import unittest
 from collections import Counter
 
 ROOT = Path(__file__).resolve().parent.parent
-STATION_CSV = ROOT / "build" / "station20261109.csv"
+STATION_CSV = ROOT / "stops_download" / "station20261109.csv"
 SPEC = importlib.util.spec_from_file_location(
     "build_stops", ROOT / "scripts" / "build_stops.py"
 )
