@@ -71,6 +71,32 @@
     eq(E.suggestStops(stops, ' 해·공 요 ').map(function (r) { return r.stop.id; }),
        ['prefix', 'contains', 'alias']);
   });
+  test('suggestStops composing ranks after genuine', function () {
+    var list = ['사촌', '삼화', '상주', '상가', '미조', '모천', '문항'].map(function (name) {
+      return { id: name, name: name, aliases: [name], lines: [] };
+    });
+    eq(E.suggestStops(list, '상').map(function (r) { return r.stop.id; }), ['상가', '상주', '사촌', '삼화']);
+    eq(E.suggestStops(list, '미')[0].stop.id, '미조');
+    eq(E.suggestStops(S, '남해공ㅇ')[0].stop.id, '남해공용터미널');
+
+    var inside = [
+      { id: '고사', name: '고사', aliases: ['고사'], lines: [] },
+      { id: '옛상주', name: '옛상주', aliases: ['옛상주'], lines: [] }
+    ];
+    eq(E.suggestStops(list.concat(inside), '상').map(function (r) { return r.stop.id; }),
+       ['상가', '상주', '사촌', '삼화', '옛상주', '고사']);
+  });
+  test('suggestStops real data prefers typed syllable', function () {
+    var stops = window.NAMHAE_DATA.stops;
+    ['상', '미'].forEach(function (query) {
+      var results = E.suggestStops(stops, query);
+      var prefixes = stops.filter(function (stop) { return stop.name.startsWith(query); });
+      eq(results[0].stop.name.startsWith(query), true);
+      for (var i = 1; i < Math.min(6, prefixes.length); i++) {
+        eq(results[i].stop.name.startsWith(query), true);
+      }
+    });
+  });
   test('suggestStops same name places and limit', function () {
     eq(E.suggestStops(S, '대곡').map(function (r) { return r.stop.id; }), ['대곡(고현)', '대곡(창선)']);
     eq(E.suggestStops(S, '상', 1).length, 1);

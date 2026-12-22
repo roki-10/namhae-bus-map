@@ -102,8 +102,10 @@
       var composing = composingPosition(name, stem, initial);
       var matched = stop.name;
       var score;
-      if (name.startsWith(text) || composing === 0) score = 0;
-      else if (name.includes(text) || composing > 0) score = 1;
+      if (name.startsWith(text)) score = 0;
+      else if (composing === 0) score = 0.5;
+      else if (name.includes(text)) score = 1;
+      else if (composing > 0) score = 1.5;
       else {
         var alias = stop.aliases.find(function (value) { return stopSearchText(value).includes(text); });
         var initials = consonants ? hangulInitials(name) : '';
