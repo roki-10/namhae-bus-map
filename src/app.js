@@ -86,10 +86,15 @@
     return document.getElementById('ico-' + name).content.firstElementChild.cloneNode(true);
   }
 
+  function restartAnimation(className, ...nodes) {
+    nodes.forEach(function (node) { node.classList.remove(className); });
+    // Flush the removal once, even when both stop fields move together.
+    nodes[0].getBoundingClientRect();
+    nodes.forEach(function (node) { node.classList.add(className); });
+  }
+
   function playIcon(svg) {
-    svg.classList.remove('play');
-    svg.getBoundingClientRect();
-    svg.classList.add('play');
+    restartAnimation('play', svg);
   }
 
   // A minute refresh rebuilds the rows. Keep each unseen SVG (and its
@@ -125,9 +130,8 @@
 
   function markChanged(input, previous) {
     if (planner.hidden || input.value === previous) return;
-    input.classList.remove('marked', 'swap');
-    input.getBoundingClientRect();
-    input.classList.add('marked');
+    input.classList.remove('swap');
+    restartAnimation('marked', input);
   }
 
   function notice(id, text) {
@@ -684,7 +688,8 @@
     lastTrip = trip;
     firstBus = renderResults(from, to);
     journeyList.classList.toggle('enter', !!(newTrip && !nowPanel.hidden && firstBus));
-    tomorrow.classList.toggle('enter', !!(newTrip && !nowPanel.hidden && !tomorrow.hidden));
+    if (newTrip && !nowPanel.hidden && !tomorrow.hidden) restartAnimation('enter', tomorrow);
+    else tomorrow.classList.remove('enter');
     timetableList.classList.toggle('enter', !!(newTrip && !timetable.hidden && timetableList.childElementCount));
     if (newTrip && !timetable.hidden) watchInfoIcons();
     drawMap();
@@ -1168,11 +1173,10 @@
     toInput.value = previous;
     stopsChanged(null, 'pick');
     if (planner.hidden) return;
-    fromInput.classList.remove('swap', 'marked');
-    toInput.classList.remove('swap', 'marked');
+    fromInput.classList.remove('marked');
+    toInput.classList.remove('marked');
+    restartAnimation('swap', fromInput, toInput);
     playIcon(this.querySelector('.ico'));
-    fromInput.classList.add('swap');
-    toInput.classList.add('swap');
   });
   document.getElementById('time-now').addEventListener('click', function () {
     var previous = timeInput.value;

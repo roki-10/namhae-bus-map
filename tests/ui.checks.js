@@ -2326,6 +2326,27 @@
     eq(byId('journey-list').getAnimations({ subtree: true }).length, 0, 'returning to old cards');
   });
 
+  test('ui: tomorrow card enters on each new trip', function () {
+    app.setClock(function () { return '23:30'; });
+    var card = byId('tomorrow-first');
+    function entrance() {
+      assert(visible(card) && card.querySelector('.journey-times'), 'missing tomorrow bus');
+      return motion(card, 'card-in', 200);
+    }
+    app.setStops('남해공용터미널', '상주');
+    var first = entrance();
+    if (first) first.finish();
+    toggle().click();
+    byId('swap-stops').click();
+    var reverse = entrance();
+    if (!reduced) assert(reverse !== first, 'swap reused the completed entrance');
+    app.setStops('남해공용터미널', '지족');
+    var next = entrance();
+    if (!reduced) assert(next !== reverse, 'new trip reused the running entrance');
+    app.refresh();
+    motion(card);
+  });
+
   test('ui: minute refresh does not animate', function () {
     var minute = '08:00';
     app.setClock(function () { return minute; });
