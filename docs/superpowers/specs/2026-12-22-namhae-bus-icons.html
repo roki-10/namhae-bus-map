@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>움직이는 아이콘 미리보기</title>
+<title>움직임 미리보기</title>
 <!-- Design source for section 13 (icons) and section 12 (icon motion) of
      2026-12-21-namhae-bus-phone-screen-design.md. The app copies the eight
      templates and the two marked CSS blocks; the rest is only this preview. -->
@@ -54,6 +54,26 @@
   button:is(:active, .pressed) .go-down { transform: translateY(-3px); }
   button:is(:active, .pressed) .corner { transform: scale(0.7); }
   /* ===== end of press state ===== */
+
+  /* ===== segments: Task 9C copies this block =====
+     One blue mark lies under the buttons in the chosen column. It is a grid item, so its
+     resting place is right at every width and font size; only the slide needs measuring. */
+  .segments { display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+  .segments button {
+    grid-row: 1; position: relative; padding: 8px; background: none; border-color: transparent;
+    transition: scale 0.2s ease-out, background-color 0.2s ease-out, color 0.2s ease-out;
+  }
+  .segments button:nth-of-type(1) { grid-column: 1; }
+  .segments button:nth-of-type(2) { grid-column: 2; }
+  .segments button:nth-of-type(3) { grid-column: 3; }
+  .segments button:nth-of-type(4) { grid-column: 4; }
+  .segments button:active { background: var(--accent-soft); }
+  .segments button:is([aria-selected="true"], [aria-pressed="true"]) { background: none; color: var(--on-accent); }
+  .segment-mark { grid-row: 1; background: var(--accent); border-radius: 7px; transform-origin: 0 50%; transition: background-color 0.2s ease-out; }
+  .segments:has(button:is([aria-selected="true"], [aria-pressed="true"]):active) .segment-mark { background: color-mix(in srgb, var(--accent) 80%, var(--fg)); }
+  .segment-mark.slide { animation: segment-slide 0.28s cubic-bezier(0.3, 0.8, 0.3, 1); }
+  @keyframes segment-slide { from { transform: translateX(var(--from-x)) scaleX(var(--from-scale)); } }
+  /* ===== end of segments ===== */
 
   /* ===== icons: Task 9D copies this block ===== */
   .ico {
@@ -113,6 +133,11 @@
   .map { height: 8rem; background: var(--accent-soft); border: 1px solid var(--line); position: relative; display: grid; place-items: center; color: var(--muted); }
   .map button { position: absolute; top: 8px; right: 8px; color: var(--fg); }
   .sheet { position: absolute; inset: 8px 8px auto; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; display: grid; gap: 8px; z-index: 1; }
+  .pages { grid-template-columns: 4fr 5fr 2.5fr; }
+  .sizes { grid-template-columns: 1fr 1fr 1fr 1.5fr; }
+  .page { display: grid; gap: 16px; }
+  .page.enter { animation: page-in 0.18s ease-out; }
+  @keyframes page-in { from { opacity: 0; } }
   .press { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 8px; }
   .press .muted { width: 2.5rem; }
   .list button { width: 100%; display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 0 8px; align-items: center; text-align: left; }
@@ -136,7 +161,7 @@
 
 <main>
   <section>
-    <h1>움직이는 아이콘 미리보기</h1>
+    <h1>움직임 미리보기</h1>
     <p>버튼과 아이콘을 눌러 보세요. 시각은 예시예요.</p>
     <button id="all" type="button">모두 움직이기</button>
   </section>
@@ -147,10 +172,30 @@
       <div class="row"><h2>남해 버스</h2><button id="open" class="ico-button" type="button" aria-label="설정" data-ico="settings"></button></div>
       <div id="sheet" class="sheet" hidden>
         <div class="row"><h2>설정</h2><button id="close" class="ico-button" type="button" aria-label="설정 닫기" data-ico="close"></button></div>
-        <p class="muted">글자 크기, 안내</p>
+        <p>글자 크기</p>
+        <div class="segments sizes" role="group" aria-label="글자 크기">
+          <span class="segment-mark" style="grid-column: 2"></span>
+          <button type="button" aria-pressed="false">작게</button>
+          <button type="button" aria-pressed="true">보통</button>
+          <button type="button" aria-pressed="false">크게</button>
+          <button type="button" aria-pressed="false">아주 크게</button>
+        </div>
       </div>
       <div class="field">출발<div class="field-row"><span id="from">상주</span><button id="locate" class="ico-button" type="button" aria-label="내 위치에서 출발" data-ico="place"></button></div></div>
       <div class="field">도착<div class="field-row"><span id="to">남해공용터미널</span><button id="swap" class="ico-button" type="button" aria-label="반대 방향" data-ico="swap"></button></div></div>
+      <div class="segments pages" role="tablist" aria-label="버스 화면">
+        <span class="segment-mark" style="grid-column: 2" aria-hidden="true"></span>
+        <button type="button" role="tab" aria-selected="false">지금 버스</button>
+        <button type="button" role="tab" aria-selected="true">전체 시간표</button>
+        <button type="button" role="tab" aria-selected="false">지도</button>
+      </div>
+      <div class="page" hidden>
+        <div class="card">
+          <strong>12분 남음</strong>
+          <p>08:10 출발 · 08:45 도착</p>
+        </div>
+      </div>
+      <div class="page">
       <div class="card">
         <strong><span data-ico="bus"><span class="visually-hidden">다음 버스</span></span> 08:10 출발 · 08:45 도착</strong>
         <p><span class="badge">예시</span> 직행 · 35분</p>
@@ -163,7 +208,10 @@
         <h2 class="with-ico" data-ico="return">돌아오는 막차</h2>
         <strong>20:10 출발 · 20:45 도착</strong>
       </div>
+      </div>
+      <div class="page" hidden>
       <div class="map">지도<button id="full" class="ico-button" type="button" aria-label="크게 보기" data-ico="expand"></button></div>
+      </div>
     </div>
   </section>
 
@@ -237,6 +285,36 @@
     });
     document.getElementById('press').append(row);
   });
+  function slideMark(segments, column) {
+    var mark = segments.querySelector('.segment-mark');
+    // Includes a slide that is still running, so a quick second press continues from there.
+    var before = mark.getBoundingClientRect();
+    mark.classList.remove('slide');
+    mark.style.gridColumn = column;
+    var after = mark.getBoundingClientRect();
+    if (!before.width || !after.width) return;
+    mark.style.setProperty('--from-x', before.left - after.left + 'px');
+    mark.style.setProperty('--from-scale', before.width / after.width);
+    mark.classList.add('slide');
+  }
+  var pages = document.querySelectorAll('.page');
+  document.querySelectorAll('.segments').forEach(function (segments) {
+    var state = segments.getAttribute('role') === 'tablist' ? 'aria-selected' : 'aria-pressed';
+    var buttons = segments.querySelectorAll('button');
+    buttons.forEach(function (button, i) {
+      button.addEventListener('click', function () {
+        if (button.getAttribute(state) === 'true') return;
+        buttons.forEach(function (other) { other.setAttribute(state, other === button); });
+        slideMark(segments, i + 1);
+        if (state !== 'aria-selected') return;
+        pages.forEach(function (page, n) {
+          page.hidden = n !== i;
+          page.classList.toggle('enter', n === i);
+        });
+        pages[i].querySelectorAll('.ico-info').forEach(play);
+      });
+    });
+  });
   function playAll() { document.querySelectorAll('.ico').forEach(play); }
   document.getElementById('all').addEventListener('click', playAll);
   document.getElementById('open').addEventListener('click', function () {
@@ -260,7 +338,7 @@
     svg.classList.remove('play'); svg.classList.add('busy');
     setTimeout(function () { svg.classList.remove('busy'); play(svg); }, 3000);
   });
-  document.querySelectorAll('.card').forEach(function (card) {
+  document.querySelectorAll('.card:has(.ico)').forEach(function (card) {
     card.addEventListener('click', function () { play(card.querySelector('.ico')); });
   });
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) playAll();

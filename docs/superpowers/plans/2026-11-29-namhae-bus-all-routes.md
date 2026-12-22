@@ -735,6 +735,7 @@ def printed_span(trip):
 - Produces: 설계 12절의 움직임. CSS `@keyframes`와 `transition`만 쓰고 `opacity`, `transform`, `scale`, 색만 움직인다.
   - 버튼 움직임도 12절의 표를 따른다. 누르는 동안의 모양은 `:active`로 만든다(아이폰 사파리는 `touchstart` 듣는 곳이 있어야 `:active`를 적용한다). `:hover` 색은 `@media (hover: hover)` 안에 둔다.
   - 누른 상태와 아이콘 움직임은 `docs/superpowers/specs/2026-12-22-namhae-bus-icons.html`의 press state, icon motion 부분을 옮긴다. `playIcon(svg)` 하나가 `play` 클래스를 다시 붙인다. 위치를 찾는 동안에는 `busy` 클래스를 쓴다. 다음 버스·막차·돌아오는 막차는 `IntersectionObserver`로 처음 보일 때 한 번 움직인다.
+  - 세그먼트와 글자 크기는 같은 파일의 segments 부분을 옮긴다. `slideMark(segments, column)` 하나를 두 곳이 쓴다.
   - 지도 화면과 지도 전체 화면은 `opacity`만 움직인다. 지도 크기 계산(`relayout`)이 어긋나지 않게 하기 위해서다.
   - 카드 목록은 출발·도착·시각이 바뀌어 다시 그릴 때만 `enter` 클래스를 받는다. 1분 갱신과 앱 시작 때는 받지 않는다.
   - `hidden`, `aria-*`, 초점은 지금처럼 바로 바뀐다. 움직임이 끝나기를 기다리는 코드를 두지 않는다.
@@ -745,6 +746,7 @@ def printed_span(trip):
   - `ui: minute refresh does not animate`: 시계를 1분 옮기고 `refresh()`를 부르면 카드의 움직임이 0개다.
   - `ui: startup does not animate`: 저장된 출발·도착으로 `startup`하면 카드의 움직임이 0개다.
   - `ui: every button has a press motion`: 모든 화면의 `button`, `a`, `[role="option"]`(지도 SDK 안은 빼고)에 `scale` 전환이 있고 0.2초를 넘지 않는다. 각 요소에 맞는 `:active` 규칙이 `scale`을 바꾼다.
+  - `ui: segment mark slides`: 세 화면과 네 글자 크기에서 고른 칸과 표시의 위치·폭이 같다(가장 큰 글자, 360px 폭에서도). 누르거나 화살표 키로 옮기면 `segment-slide`가 한 번 움직이고, 움직이는 중에 다시 누르면 그 자리에서 시작한다. 앱을 열 때와 같은 칸을 다시 누를 때는 움직이지 않는다.
   - `ui: icons move once per press`: 반대 방향을 누르면 그 아이콘이, 설정을 열면 닫기 아이콘이, 닫으면 설정 아이콘이, 지도를 크게 하고 닫으면 닫기와 크게 보기 아이콘이 움직이고 되풀이하지 않는다. 두 번 누르면 처음부터 다시 움직인다. `refresh()`는 아무 아이콘도 움직이지 않는다.
   - `ui: place icon while locating`: 위치를 찾는 동안에만 핀이 되풀이하고, 성공·거부·시간 초과 뒤에는 멈춘다.
   - `ui: swap moves both fields`: [반대 방향]을 누르면 두 칸이 서로 반대쪽으로 움직이고 값은 바로 바뀐다.
