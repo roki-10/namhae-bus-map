@@ -33,7 +33,7 @@
 - 여백은 `8px`·`16px`·`24px`만 쓴다(CSS 변수 `--gap-in: 8px`, `--pad: 16px`, `--gap-out: 24px`). 한 묶음 안 8px, 묶음 사이 24px, 화면 양옆과 칸 안쪽 16px. 모든 글줄은 같은 왼쪽 세로줄에서 시작한다(가운데 정렬·들여쓰기·오른쪽 정렬 글 없음). [설정], [닫기], 지도의 [크게 보기]만 오른쪽 끝.
 - 화면 글자는 설계 13절의 짧은 문구를 쓴다. 이모티콘, 기호 글자, 화살표 글자는 쓰지 않는다. 아이콘은 `docs/superpowers/specs/2026-12-22-namhae-bus-icons.html`의 SVG 8개만 쓰고, 아이콘 버튼에는 글자를 보이지 않는다(사용자, 2026-12-22).
 - 색: 라이트 `--bg #F5F8FC` `--surface #FFFFFF` `--fg #1A2433` `--muted #4A5668` `--line #C9D3E0` `--accent #1769E0` `--accent-soft #EAF2FD` `--on-accent #FFFFFF`, 다크 `--bg #0F1722` `--surface #182231` `--fg #E8EEF6` `--muted #A9B6C8` `--line #2E3B4E` `--accent #7DB3FF` `--accent-soft #1B2A40` `--on-accent #0F1722`. 노선 배지는 패턴 `color`.
-- 누르는 곳은 높이 44px 이상, 글자와 배경의 명암 대비는 WCAG AA 이상(흐리게 보이는 지난 버스도 `--muted`로 4.5:1 이상), 라이트·다크 모두.
+- 누를 수 있는 범위는 높이 44px 이상(Task 9E부터 버튼·입력 칸·세그먼트는 눈에 36px), 글자와 배경의 명암 대비는 WCAG AA 이상(흐리게 보이는 지난 버스도 `--muted`로 4.5:1 이상), 라이트·다크 모두.
 - 외부 라이브러리는 카카오맵 JavaScript SDK(`https://dapi.kakao.com/v2/maps/sdk.js`)만 쓰고, [지도] 화면을 처음 열 때만 부른다. Leaflet과 OpenStreetMap 타일은 뺀다(사용자 변경 2026-12-21). Python은 표준 라이브러리만 쓴다.
 - 카카오맵 키: `config/kakao.json`의 `javascriptKey`. 공개용 JavaScript 키이며, 카카오 개발자 사이트에 등록한 도메인(`https://roki-10.github.io`, `http://localhost:8765`)에서만 동작한다. 키 받기와 도메인 등록은 끝났다(앱 "남해 버스", 카카오맵 사용 켬). 키가 비어 있으면 지도를 부르지 않고 지명 목록을 보인다. 카카오 로고는 가리지 않는다.
 - 실행 환경: 구현 환경(Codex)에는 인터넷, GitHub 로그인, Chrome이 없을 수 있다. 브라우저 테스트(`bash scripts/run_js_tests.sh`, `bash scripts/run_ui_tests.sh`, `bash scripts/run_pair_check.sh`)와 GitHub 작업(Pages 설정, PR)은 컨트롤러(Claude)가 실행한다. Python은 `python -I`로 실행한다.
@@ -711,12 +711,11 @@ def printed_span(trip):
 
 **Interfaces:**
 - Consumes: Task 7~9B의 화면.
-- Produces: 설계 13절의 문구와 아이콘 8개(움직임은 Task 9C), 설계 9항의 둥근 모서리(`--round: 12px`, `--round-card: 16px`, 배지 `999px`). 아이콘은 `src/index.html`의 `<template id="ico-…">`에 있고 `app.js`의 `icon(name)`이 복사본을 준다. 내 위치 버튼은 출발 칸 옆, 반대 방향 버튼은 도착 칸 옆에 놓인다. 버튼 id(`open-settings`, `close-settings`, `map-full`, `swap-stops`, `locate-me`)와 공개 함수는 그대로다. 갈 수 없을 때의 도움말은 [지금 버스]와 [전체 시간표]에 모두 나온다.
+- Produces: 설계 13절의 문구와 아이콘 8개(배치와 크기는 Task 9E, 움직임은 Task 9C). 아이콘은 `src/index.html`의 `<template id="ico-…">`에 있고 `app.js`의 `icon(name)`이 복사본을 준다. 버튼 id(`open-settings`, `close-settings`, `map-full`, `swap-stops`, `locate-me`)와 공개 함수는 그대로다. 갈 수 없을 때의 도움말은 [지금 버스]와 [전체 시간표]에 모두 나온다.
 
 - [ ] **Step 1: 테스트 작성** — 지금 문구를 확인하는 테스트를 13절의 새 문구로 바꾸고 다음을 더한다.
   - `ui: no emoji in any screen`: 지금 버스, 전체 시간표, 지도(보통·크게), 펼친 칸, 설정, 막차가 지난 때, 갈 수 없는 쌍에서 화면 글자와 `aria-label`, `placeholder`에 이모티콘·기호·화살표(U+2190–U+2BFF, U+FE0F, U+1F000–U+1FAFF)가 없다.
-  - `ui: icon buttons`: 설정, 설정 닫기, 내 위치에서 출발, 반대 방향, 크게 보기, 지도 닫기 버튼은 보이는 글자가 없고, `svg[aria-hidden="true"]` 하나와 정확한 `aria-label`이 있고, 44px 이상이다. 내 위치 버튼은 출발 칸과, 반대 방향 버튼은 도착 칸과 같은 줄에 있다(가장 큰 글자, 360px 폭에서도).
-  - `ui: rounded corners`: 보이는 버튼, 입력 칸, 추천 줄, 지도 틀은 12px, 버스 카드와 설정 창은 16px, 배지는 999px다. 카드와 지도는 화면 끝에서 8px 떨어지고 카드 글줄은 `#summary`와 같은 왼쪽 세로줄에 있다. 큰 지도는 0px이고 화면을 꽉 채운다.
+  - `ui: icon buttons`: 설정, 설정 닫기, 내 위치에서 출발, 반대 방향, 크게 보기, 지도 닫기 버튼은 보이는 글자가 없고, `svg[aria-hidden="true"]` 하나와 정확한 `aria-label`이 있고, 44px 이상이다.
   - `ui: information icons`: 다음 버스에 아이콘과 읽히는 글자 `다음 버스`가 한 번만 있고, 막차와 돌아오는 막차 제목에 아이콘이 있다.
   - `ui: short words`: 직행 카드 `직행 · N분`, 환승 카드 두 줄, 막차 제목 `막차`·`돌아오는 막차`, 시각 줄 `HH:MM 출발 · HH:MM 도착`이 정확하다.
   - `ui: no-route help on both screens`: 갈 수 없는 쌍에서 두 화면 모두 `남해공용터미널이나 지족까지 먼저 찾아보세요`를 보인다.
@@ -725,6 +724,27 @@ def printed_span(trip):
 - [ ] **Step 3: 구현**
 - [ ] **Step 4: 실행** — UI `PASS`, 엔진 `PASS`, Python `OK`. 컨트롤러가 375px 폭에서 모든 화면을 눈으로 확인한다.
 - [ ] **Step 5: 커밋** — `feat(ui): short wording and line icons instead of emoji`
+
+### Task 9E: 작은 크기와 둥근 모서리 (Task 9D 다음, Task 9C보다 먼저 한다)
+
+**Files:**
+- Modify: `src/index.html`, `src/app.js`, `tests/ui.checks.js`
+
+**Interfaces:**
+- Consumes: Task 9D의 아이콘 버튼과 문구.
+- Produces: 설계 6항과 9항의 크기, 둥근 모서리(`--round: 12px`, `--round-card: 16px`, 배지 `999px`), 한 줄짜리 출발·도착·시각, 새 세그먼트 모양. 세그먼트의 파란 표시는 `.segment-mark` 하나이고 `placeMark(segments, column)`이 고른 칸에 놓는다(미끄러짐은 Task 9C). id, 역할, 공개 함수는 그대로다.
+
+- [ ] **Step 1: 테스트 작성** — `tests/ui.checks.js`
+  - `ui: tap targets`를 바꾼다: 상자 높이 대신 `elementFromPoint`로 누를 수 있는 범위를 재서 모든 버튼·탭·입력 칸이 네 글자 크기에서 세로 44px 이상(반올림 1px 허용)이고, 범위끼리 겹쳐 엉뚱한 버튼이 눌리지 않는다.
+  - `ui: compact controls`: 보통 글자에서 버튼과 세그먼트의 보이는 높이는 36px, 세그먼트 글자는 14px, 입력 칸 글자는 16px다. 세그먼트 폭은 글자에 맞고 화면 폭보다 좁다. 360px 폭과 가장 큰 글자에서 세 화면 이름이 한 줄에 들어간다.
+  - `ui: one-line fields`: 출발·도착·시각마다 이름표, 칸, 버튼의 세로 가운데가 같다. 칸은 12em 이하다. 추천 목록은 그 줄 아래에 전체 폭으로 나오고 다음 칸을 가리지 않는다.
+  - `ui: compact cards`: 보통 글자에서 직행 카드(안내 없음) 높이가 96px 이하이고 박스 사이는 8px다. 남은 시간 18px, 시각 16px, 나머지 14px다.
+  - `ui: segment mark`: 세 화면과 네 글자 크기에서 고른 칸과 표시의 위치·폭이 같다(360px 폭에서도).
+  - `ui: rounded corners`: 보이는 버튼, 입력 칸, 추천 줄, 지도 틀은 12px, 버스 카드와 설정 창은 16px, 배지는 999px다. 카드와 지도는 화면 끝에서 8px 떨어지고 카드 글줄은 `#summary`와 같은 왼쪽 세로줄에 있다. 큰 지도는 0px이고 화면을 꽉 채운다.
+- [ ] **Step 2: 실행** — 컨트롤러가 UI 테스트가 실패하는지 확인한다.
+- [ ] **Step 3: 구현**
+- [ ] **Step 4: 실행** — UI `PASS`, 엔진 `PASS`, Python `OK`. 컨트롤러가 375px 폭에서 모든 화면과 실제 카카오맵(로고, 모서리)을 확인한다.
+- [ ] **Step 5: 커밋** — `feat(ui): compact controls and cards with rounded corners`
 
 ### Task 9C: 화면 움직임
 
@@ -736,7 +756,7 @@ def printed_span(trip):
 - Produces: 설계 12절의 움직임. CSS `@keyframes`와 `transition`만 쓰고 `opacity`, `transform`, `scale`, 색만 움직인다.
   - 버튼 움직임도 12절의 표를 따른다. 누르는 동안의 모양은 `:active`로 만든다(아이폰 사파리는 `touchstart` 듣는 곳이 있어야 `:active`를 적용한다). `:hover` 색은 `@media (hover: hover)` 안에 둔다.
   - 누른 상태와 아이콘 움직임은 `docs/superpowers/specs/2026-12-22-namhae-bus-icons.html`의 press state, icon motion 부분을 옮긴다. `playIcon(svg)` 하나가 `play` 클래스를 다시 붙인다. 위치를 찾는 동안에는 `busy` 클래스를 쓴다. 다음 버스·막차·돌아오는 막차는 `IntersectionObserver`로 처음 보일 때 한 번 움직인다.
-  - 세그먼트와 글자 크기는 같은 파일의 segments 부분을 옮긴다. `slideMark(segments, column)` 하나를 두 곳이 쓴다.
+  - 세그먼트와 글자 크기는 Task 9E의 `placeMark`에 같은 파일의 `slideMark` 움직임을 더한다. 두 곳이 같은 함수를 쓴다.
   - 지도 화면과 지도 전체 화면은 `opacity`만 움직인다. 지도 크기 계산(`relayout`)이 어긋나지 않게 하기 위해서다.
   - 카드 목록은 출발·도착·시각이 바뀌어 다시 그릴 때만 `enter` 클래스를 받는다. 1분 갱신과 앱 시작 때는 받지 않는다.
   - `hidden`, `aria-*`, 초점은 지금처럼 바로 바뀐다. 움직임이 끝나기를 기다리는 코드를 두지 않는다.
@@ -747,7 +767,7 @@ def printed_span(trip):
   - `ui: minute refresh does not animate`: 시계를 1분 옮기고 `refresh()`를 부르면 카드의 움직임이 0개다.
   - `ui: startup does not animate`: 저장된 출발·도착으로 `startup`하면 카드의 움직임이 0개다.
   - `ui: every button has a press motion`: 모든 화면의 `button`, `a`, `[role="option"]`(지도 SDK 안은 빼고)에 `scale` 전환이 있고 0.2초를 넘지 않는다. 각 요소에 맞는 `:active` 규칙이 `scale`을 바꾼다.
-  - `ui: segment mark slides`: 세 화면과 네 글자 크기에서 고른 칸과 표시의 위치·폭이 같다(가장 큰 글자, 360px 폭에서도). 누르거나 화살표 키로 옮기면 `segment-slide`가 한 번 움직이고, 움직이는 중에 다시 누르면 그 자리에서 시작한다. 앱을 열 때와 같은 칸을 다시 누를 때는 움직이지 않는다.
+  - `ui: segment mark slides`: 누르거나 화살표 키로 옮기면 `segment-slide`가 한 번 움직이고, 움직이는 중에 다시 누르면 그 자리에서 시작한다. 앱을 열 때와 같은 칸을 다시 누를 때는 움직이지 않는다.
   - `ui: icons move once per press`: 반대 방향을 누르면 그 아이콘이, 설정을 열면 닫기 아이콘이, 닫으면 설정 아이콘이, 지도를 크게 하고 닫으면 닫기와 크게 보기 아이콘이 움직이고 되풀이하지 않는다. 두 번 누르면 처음부터 다시 움직인다. `refresh()`는 아무 아이콘도 움직이지 않는다.
   - `ui: place icon while locating`: 위치를 찾는 동안에만 핀이 되풀이하고, 성공·거부·시간 초과 뒤에는 멈춘다.
   - `ui: swap moves both fields`: [반대 방향]을 누르면 두 칸이 서로 반대쪽으로 움직이고 값은 바로 바뀐다.
