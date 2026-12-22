@@ -33,6 +33,7 @@
   var timetableList = document.getElementById('timetable-list');
   var timetableScrollPending = false;
   var status = document.getElementById('result-status');
+  const NO_ROUTE = '환승 1번으로는 갈 수 없어요';
   var summary = document.getElementById('results-summary');
   var count = document.getElementById('result-count');
   var tomorrow = document.getElementById('tomorrow-first');
@@ -75,6 +76,10 @@
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  function icon(name) {
+    return document.getElementById('ico-' + name).content.firstElementChild.cloneNode(true);
   }
 
   function notice(id, text) {
@@ -360,7 +365,7 @@
     var far = match.km > 1;
     if (far) {
       if (locationDistance || !resolveInput(fromInput)) restoreDeparture();
-      notice('location-warning', '가까운 정류장이 멀어요(' + distance + '). 정류장을 직접 골라 주세요');
+      notice('location-warning', '가까운 정류장이 멀어요(' + distance + '). 직접 골라 주세요');
     } else {
       notice('location-warning', '');
       fromInput.value = stopLabel(match.stop);
@@ -374,7 +379,7 @@
     var current = resolveInput(fromInput);
     if (!current) restoreDeparture();
     notice('location-warning', current || !fromInput.value ?
-      '위치를 확인하지 못했어요. 정류장을 직접 골라 주세요' : '');
+      '위치를 찾지 못했어요. 직접 골라 주세요' : '');
     updatePlanner('location');
     updateResults();
   }
@@ -454,10 +459,11 @@
     if (wait) row.appendChild(element('p', timeEdited ? 'wait wait-at-time' : 'wait', wait));
     var times = element('p', 'journey-times time');
     var departure = engine.displayDep(journey.dep);
-    times.appendChild(element('span', journey.dep.estimated ? 'estimated' : '', departure.text));
-    times.appendChild(document.createTextNode(' → '));
-    times.appendChild(element('span', journey.arr.estimated ? 'estimated' : '',
-      (journey.arr.estimated ? '약 ' : '') + engine.fmt(journey.arr.min)));
+    times.append(
+      element('span', journey.dep.estimated ? 'estimated' : '', departure.text), ' 출발 · ',
+      element('span', journey.arr.estimated ? 'estimated' : '',
+        (journey.arr.estimated ? '약 ' : '') + engine.fmt(journey.arr.min)), ' 도착'
+    );
     row.appendChild(times);
     var first = journey.legs[0];
     var minutes = journey.arr.min - departure.min;
@@ -466,11 +472,11 @@
     if (journey.legs.length === 2) {
       var second = journey.legs[1];
       var transfer = index.stopsById[first.to.stop].name;
-      row.appendChild(routeLine(first, transfer + '까지 · ' + engine.fmt(first.to.min) + ' 도착'));
-      row.appendChild(routeLine(second, transfer + '에서 ' + engine.fmt(second.from.min) + ' 출발(' +
-        (second.from.min - first.to.min) + '분 기다림) · 모두 ' + duration));
+      row.appendChild(routeLine(first, transfer + ' 환승 · ' + engine.fmt(first.to.min) + ' 도착'));
+      row.appendChild(routeLine(second, engine.fmt(second.from.min) + ' 출발 · ' +
+        (second.from.min - first.to.min) + '분 대기 · 총 ' + duration));
     } else {
-      row.appendChild(routeLine(first, '바로 가는 버스 · ' + duration));
+      row.appendChild(routeLine(first, '직행 · ' + duration));
     }
     var notes = notesFor(journey);
     if (notes.length) {
@@ -484,17 +490,19 @@
   function addLastJourney(container, journey) {
     container.appendChild(renderJourney(journey));
     if (journey.dep.estimated) {
-      container.appendChild(element('p', 'early-warning', '정류장에 일찍 나가세요'));
+      container.appendChild(element('p', 'early-warning', '일찍 나가세요'));
     }
   }
 
-  function renderLast(containerId, title, from, to) {
+  function renderLast(containerId, iconName, title, from, to) {
     var container = document.getElementById(containerId);
-    container.replaceChildren(element('h2', '', title));
-    container.appendChild(element('p', 'muted', from.name + ' → ' + to.name));
+    var heading = element('h2', 'with-ico', title);
+    heading.prepend(icon(iconName));
+    container.replaceChildren(heading);
+    container.appendChild(element('p', 'muted', from.name + ' 출발 · ' + to.name + ' 도착'));
     var last = engine.lastJourneys(index, from.id, to.id);
     if (!last.overall) {
-      container.appendChild(element('p', '', '갈아타기 한 번으로 갈 수 있는 버스가 없어요'));
+      container.appendChild(element('p', '', NO_ROUTE));
       return;
     }
     addLastJourney(container, last.overall);
@@ -505,8 +513,8 @@
   }
 
   function renderLastBuses(from, to) {
-    renderLast('last-outbound', '⚠ 오늘 마지막', from, to);
-    renderLast('last-return', '↩ 돌아오는 막차', to, from);
+    renderLast('last-outbound', 'last', '막차', from, to);
+    renderLast('last-return', 'return', '돌아오는 막차', to, from);
     document.getElementById('last-buses').hidden = false;
   }
 
@@ -526,7 +534,10 @@
       timetableList.appendChild(row);
     });
     var next = timetableList.querySelector('.journey:not(.past)');
-    if (next) next.querySelector('.journey-times').prepend('▶ 다음 ');
+    if (next) {
+      var label = element('span', 'visually-hidden', '다음 버스');
+      next.querySelector('.journey-times').prepend(icon('bus'), label, ' ');
+    }
     renderLastBuses(from, to);
     scrollToNextBus();
   }
@@ -547,9 +558,9 @@
   }
 
   function renderResults(from, to) {
-    var origin = from ? from.name : '출발 정류장';
-    if (from && locationDistance) origin = '📍 ' + origin + '(' + locationDistance + ')';
-    document.getElementById('summary').textContent = origin + ' → ' + (to ? to.name : '도착 정류장');
+    var distance = locationDistance ? '(' + locationDistance + ')' : '';
+    var origin = from ? from.name + distance + ' 출발' : '출발지 선택';
+    document.getElementById('summary').textContent = origin + ' · ' + (to ? to.name + ' 도착' : '도착지 선택');
     directions.hidden = !from || !from.located;
     if (directions.hidden) directions.removeAttribute('href');
     else directions.href = engine.kakaoDirectionsUrl(from);
@@ -564,10 +575,10 @@
     status.hidden = false;
     var missingLocations = [from, to].filter(function (stop) { return stop && !stop.located; });
     notice('selection-notice', missingLocations.length ?
-      missingLocations.map(function (stop) { return stop.name; }).join('·') + ': 위치 미확인 정류장이에요. 시간표로 경로를 찾아요.' : '');
+      missingLocations.map(function (stop) { return stop.name; }).join('·') + ': 위치를 아직 몰라요' : '');
     if (!from || !to) {
-      if (!from && locatingOnOpen) showResultStatus('내 위치를 확인하고 있어요');
-      else showResultStatus(!from ? '출발 정류장을 골라 주세요' : '가고 싶은 정류장을 골라 주세요');
+      if (!from && locatingOnOpen) showResultStatus('위치 확인 중');
+      else showResultStatus(!from ? '출발지를 골라 주세요' : '도착지를 골라 주세요');
       return;
     }
     if (from.id === to.id) {
@@ -575,7 +586,7 @@
       return;
     }
     if (!/^\d{2}:\d{2}$/.test(timeInput.value)) {
-      showResultStatus('출발 시각을 골라 주세요.');
+      showResultStatus('출발 시각을 골라 주세요');
       return;
     }
     var baseMin = engine.toMin(timeInput.value);
@@ -594,17 +605,19 @@
     var total = journeyList.children.length;
     if (total) {
       status.hidden = true;
-      count.textContent = total + '개 경로';
+      count.textContent = total + '개';
       summary.textContent = to.name + ' 행 버스 ' + total + '개, 첫 버스 ' + engine.displayDep(firstShown.dep).text;
       return firstShown;
     }
     var first = engine.firstJourney(index, from.id, to.id);
     if (!first) {
-      showResultStatus('갈아타기 한 번으로 갈 수 있는 버스가 없어요');
-      status.appendChild(element('span', 'notice', ' 남해공용터미널이나 지족을 중간 도착지로 골라 나누어 찾아보세요.'));
+      showResultStatus(NO_ROUTE);
+      [status, document.getElementById('timetable-status')].forEach(function (node) {
+        node.append(' ', element('span', 'notice', '남해공용터미널이나 지족까지 먼저 찾아보세요'));
+      });
       return;
     }
-    showResultStatus('오늘 남은 버스가 없어요');
+    showResultStatus('오늘 막차가 지났어요');
     summary.textContent = status.textContent + '. 내일 첫차 ' + engine.displayDep(first.dep).text;
     tomorrow.hidden = false;
     tomorrow.appendChild(element('h2', '', '내일 첫차'));
@@ -763,7 +776,7 @@
     if (error) console.error(error);
     // The SDK may already have set overflow and positioning before failing.
     mapBox.removeAttribute('style');
-    var message = element('p', 'notice', '지도를 불러오지 못했어요. 정류장 이름으로 경로를 찾아 주세요.');
+    var message = element('p', 'notice', '지도를 열지 못했어요');
     message.setAttribute('role', 'status');
     var list = element('ul', 'groups');
     places.forEach(function (place) {
@@ -885,8 +898,8 @@
   function displayMapFull(on) {
     if (mapFrame.classList.contains('is-full') === on) return;
     mapFrame.classList.toggle('is-full', on);
-    mapButton.textContent = on ? '✕' : '⛶';
-    mapButton.setAttribute('aria-label', on ? '전체 화면 닫기' : '지도 전체 화면');
+    mapButton.replaceChildren(icon(on ? 'close' : 'expand'));
+    mapButton.setAttribute('aria-label', on ? '지도 닫기' : '크게 보기');
     document.querySelector('#bus-app > header').inert = on;
     document.querySelector('[role="tablist"]').inert = on;
     drawMap(true);
@@ -904,6 +917,12 @@
       history.back();
     }
   }
+
+  document.getElementById('open-settings').appendChild(icon('settings'));
+  document.getElementById('close-settings').appendChild(icon('close'));
+  locateButton.appendChild(icon('place'));
+  document.getElementById('swap-stops').appendChild(icon('swap'));
+  mapButton.appendChild(icon('expand'));
 
   data.timetables.meta.sources.forEach(function (source) {
     var item = element('li');

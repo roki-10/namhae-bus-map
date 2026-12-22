@@ -55,7 +55,7 @@ class SingleFileBuildTest(unittest.TestCase):
         self.page.feed(self.output)
 
     def test_artifact_fragment_and_placeholders(self):
-        self.assertTrue(self.output.startswith("<title>남해 버스 지도</title>\n"))
+        self.assertTrue(self.output.startswith("<title>남해 버스</title>\n"))
         self.assertIn('<meta name="claude:viewport-fit-sides" content="cover">', self.output)
         for placeholder in ("/*DATA*/", "/*ENGINE*/", "/*KAKAO_KEY*/", "/*APP*/"):
             self.assertNotIn(placeholder, self.output)
@@ -111,7 +111,7 @@ class SingleFileBuildTest(unittest.TestCase):
         preview = BUILDER.build_preview(ROOT, preview_path)
         self.assertTrue(preview.startswith("<!doctype html>"))
         self.assertIn("<meta charset=utf8>", preview)
-        self.assertIn("<title>남해 버스 지도</title>", preview)
+        self.assertIn("<title>남해 버스</title>", preview)
         self.assertIn(self.output, preview)
         self.assertTrue(preview.endswith("</body></html>\n"))
         raw = preview_path.read_bytes()

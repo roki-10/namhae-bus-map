@@ -361,6 +361,16 @@ class TimetableDataTest(unittest.TestCase):
         pairs = [(n["pattern"], n["stop"]) for n in self.data["meta"]["notes"]]
         self.assertCountEqual(pairs, self.FACTUAL_NOTES)
 
+    def test_factual_note_text(self):
+        notes = self.data["meta"]["notes"]
+        self.assertEqual({(n["pattern"], n["stop"]): n["text"] for n in notes}, {
+            ("700-out", None): "지족에서 802번으로 바뀌어 창선으로 가요. 갈아타지 않아도 돼요.",
+            ("700-in", None): "창선에서 802번이나 805번을 탔다면 갈아타지 않아도 돼요.",
+            ("802-in-1220", None): "지족에서 700번으로 바뀌어 남해공용터미널로 가요. 갈아타지 않아도 돼요.",
+            ("805-loop-1725", None): "장포를 돌아 지족에서 700번으로 바뀌어 남해공용터미널로 가요. 갈아타지 않아도 돼요.",
+            (None, "감암"): "감암에서 바로 돌아 나가요. 돌아가는 버스는 노량에서 기다렸다가 출발해요.",
+        })
+
     def test_notes_shape(self):
         notes = self.data["meta"]["notes"]
         self.assertIsInstance(notes, list)

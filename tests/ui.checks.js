@@ -8,7 +8,7 @@
   var denied = failedLocation(1);
   var timedOut = failedLocation(3);
   var pending = { geolocation: { getCurrentPosition: function () {} } };
-  var failureMessage = '위치를 확인하지 못했어요. 정류장을 직접 골라 주세요';
+  var failureMessage = '위치를 찾지 못했어요. 직접 골라 주세요';
   var tests = [];
   var pages = ['now', 'timetable', 'map'];
   var fontKey = 'namhae-bus.fontSize';
@@ -177,9 +177,10 @@
     var hint = byId('home-hint');
     assert(visible(hint), 'missing home hint');
     var message = hint.querySelector('p');
-    eq(message.textContent, "홈 화면에 추가하면 앱처럼 열 수 있어요. 아래 공유 버튼을 누르고 '홈 화면에 추가'를 고르세요.", 'hint text');
+    eq(message.textContent, "홈 화면에 추가하면 앱처럼 열려요. 공유 버튼을 누르고 '홈 화면에 추가'를 고르세요.", 'hint text');
     var close = hint.querySelector('button');
     eq(close.textContent, '닫기', 'dismiss label');
+    eq(close.querySelector('svg'), null, 'dismiss is a word button');
     var summary = byId('summary').getBoundingClientRect();
     assert(hint.getBoundingClientRect().bottom <= summary.top, 'hint must precede summary');
     eq(message.getBoundingClientRect().left, summary.left, 'hint left edge');
@@ -429,7 +430,7 @@
     checkWidth('edited time with estimated departures');
     byId('time-now').click();
     checkLayouts(checkWidth);
-    eq(byId('summary').textContent, '남해공용터미널 → 상주', 'stop summary');
+    eq(byId('summary').textContent, '남해공용터미널 출발 · 상주 도착', 'stop summary');
   });
 
   test('ui: tap targets', function () {
@@ -440,6 +441,101 @@
         assert(height >= 44, page + ' ' + (node.id || node.textContent) + ' height ' + height);
       });
     });
+  });
+
+  test('ui: no emoji in any screen', async function () {
+    var forbidden = /[\u2190-\u2BFF\uFE0F\u{1F000}-\u{1FAFF}]/u;
+    var root = byId('bus-app');
+    function scan(screen) {
+      function check(text) {
+        var match = text.match(forbidden);
+        assert(!match, screen + ' contains ' + match);
+      }
+      check(document.title);
+      check(root.innerText);
+      root.querySelectorAll('[aria-label], [placeholder], input').forEach(function (node) {
+        check(node.getAttribute('aria-label') || '');
+        check(node.getAttribute('placeholder') || '');
+        if (node.matches('input')) check(node.value);
+      });
+      // The SDK double keeps overlays outside the document.
+      if (visible(byId('map'))) kakao.overlays.filter(onMap).forEach(function (layer) {
+        check(layer.options.content.textContent);
+        check(layer.options.content.getAttribute('aria-label') || '');
+      });
+    }
+    app.setStops('남해공용터미널', '수산');
+    checkPage('now');
+    scan('now');
+    toggle().click();
+    assert(visible(byId('planner')), 'collapsed planner');
+    scan('planner');
+    toggle().click();
+    byId('open-settings').click();
+    assert(visible(byId('settings')), 'closed settings');
+    scan('settings');
+    byId('close-settings').click();
+    app.showPage('timetable');
+    checkPage('timetable');
+    scan('timetable');
+    await openMap();
+    checkPage('map');
+    scan('map');
+    byId('map-full').click();
+    assert(byId('map-frame').classList.contains('is-full'), 'map did not expand');
+    scan('large map');
+    await waitForBack(function () { byId('map-full').click(); });
+    app.setClock(function () { return '22:30'; });
+    app.showPage('now');
+    assert(visible(byId('tomorrow-first')), 'expected tomorrow after last bus');
+    scan('after last bus');
+    app.setStops('가천다랭이', '부두주차장');
+    scan('no route now');
+    app.showPage('timetable');
+    scan('no route timetable');
+  });
+
+  function checkIcon(host, name) {
+    var icons = host.querySelectorAll('svg');
+    eq(icons.length, 1, name + ' icon count');
+    var svg = icons[0];
+    assert(visible(svg) && svg.matches('svg[aria-hidden="true"]'), name + ' icon visibility');
+    eq(host.firstChild, svg, name + ' icon first');
+    assert(svg.isEqualNode(byId('ico-' + name).content.firstElementChild), 'wrong icon for ' + name);
+  }
+
+  function checkIconButton(button, label, name) {
+    eq(button.getAttribute('aria-label'), label, 'button name');
+    eq(button.textContent.trim(), '', label + ' has text');
+    checkIcon(button, name);
+    var rect = button.getBoundingClientRect();
+    assert(rect.width >= 44 && rect.height >= 44 && rect.width === rect.height, label + ' target size');
+  }
+
+  test('ui: icon buttons', async function () {
+    app.applyFontSize('largest');
+    app.startup(pending);
+    toggle().click();
+    var locate = byId('locate-me');
+    checkIconButton(locate, '내 위치에서 출발', 'place');
+    eq(locate.getAttribute('aria-disabled'), 'true', 'locating');
+    var pin = locate.querySelector('svg');
+    eq(getComputedStyle(pin).stroke, getComputedStyle(byId('location-warning')).color, 'muted busy icon');
+    app.locationFailed();
+    assert(!locate.hasAttribute('aria-disabled'), 'retry still busy');
+    eq(getComputedStyle(pin).stroke, getComputedStyle(byId('swap-stops')).color, 'retry icon colour');
+    checkIconButton(byId('swap-stops'), '반대 방향', 'swap');
+    eq(toggle().querySelector('svg'), null, 'change is a word button');
+    eq(byId('time-now').textContent, '지금', 'now button');
+    eq(byId('time-now').querySelector('svg'), null, 'now is a word button');
+    checkIconButton(byId('open-settings'), '설정', 'settings');
+    byId('open-settings').click();
+    checkIconButton(byId('close-settings'), '설정 닫기', 'close');
+    byId('close-settings').click();
+    await openMap();
+    mapButton('크게 보기').click();
+    await waitForBack(function () { mapButton('지도 닫기').click(); });
+    mapButton('크게 보기');
   });
 
   test('ui: spacing scale', function () {
@@ -453,6 +549,10 @@
         var style = getComputedStyle(node);
         properties.forEach(function (property) {
           var value = style.getPropertyValue(property);
+          if (property.endsWith('-gap') && node.matches('.last-bus h2.with-ico')) {
+            eq(value, 0.375 * parseFloat(style.fontSize) + 'px', 'icon heading ' + property);
+            return;
+          }
           if (property.endsWith('-gap') && value === 'normal') return;
           assert(allowed.includes(value), page + ' ' + (node.id || node.className || node.tagName) +
             ' ' + property + ' = ' + value);
@@ -515,7 +615,7 @@
     first.click();
     eq(input.value, name, 'picked destination');
     eq(visible(list), false, 'list after pick');
-    eq(byId('summary').textContent, '남해공용터미널 → 상주', 'picked summary');
+    eq(byId('summary').textContent, '남해공용터미널 출발 · 상주 도착', 'picked summary');
     eq(localStorage.getItem(toKey), '상주', 'suggested destination saved');
     assert(byId('now').textContent !== before, 'current results did not change');
   });
@@ -537,7 +637,7 @@
     eq(first.getAttribute('aria-selected'), 'true', 'selected option');
     press(input, 'Enter');
     eq(input.value, '남해공용터미널', 'picked origin');
-    eq(byId('summary').textContent, '남해공용터미널 → 상주', 'keyboard summary');
+    eq(byId('summary').textContent, '남해공용터미널 출발 · 상주 도착', 'keyboard summary');
     eq(localStorage.getItem(fromKey), '남해공용터미널', 'suggested origin saved');
     eq(visible(list), false, 'list after Enter');
     typeStop(input, '대곡');
@@ -590,8 +690,8 @@
     var wait = card.firstElementChild.textContent;
     assert(/^(약 )?\d+분 남음$|^(약 )?\d+시간( \d+분)? 남음$|^곧 출발$/.test(wait), wait);
     eq(wait, '12분 남음', 'wait for 16:45');
-    eq(card.children[1].textContent, '16:45 → 17:14', 'direct times');
-    eq(card.children[2].textContent, '501 바로 가는 버스 · 29분', 'direct route');
+    eq(card.children[1].textContent, '16:45 출발 · 17:14 도착', 'direct times');
+    eq(card.children[2].textContent, '501 직행 · 29분', 'direct route');
     eq(byId('now').querySelector('#last-buses'), null, 'last buses under now');
   });
 
@@ -636,7 +736,11 @@
   test('ui: edited time and estimates', function () {
     app.setStops('나비생태공원', '내산');
     var first = currentCards()[0];
-    eq(first.querySelector('.journey-times').textContent, '약 08:46 → 약 08:50', 'estimated times');
+    eq(first.querySelector('.journey-times').textContent, '약 08:46 출발 · 약 08:50 도착', 'estimated times');
+    var estimates = first.querySelectorAll('.journey-times .estimated');
+    eq(estimates.length, 2, 'estimated time styles');
+    eq(estimates[0].textContent, '약 08:46', 'early departure');
+    eq(estimates[1].textContent, '약 08:50', 'arrival');
     eq(first.querySelector('.wait').textContent, '약 46분 남음', 'estimated wait');
     assert(first.querySelector('.journey-route').textContent.endsWith('약 4분'), 'estimated duration');
     var time = byId('departure-time');
@@ -652,12 +756,55 @@
     app.setStops('남해공용터미널', '수산');
     var lines = currentCards()[0].querySelectorAll('.journey-route');
     eq(lines.length, 2, 'transfer lines');
-    eq(lines[0].textContent, '603 지족까지 · 08:23 도착', 'first leg');
-    eq(lines[1].textContent, '194 지족에서 08:30 출발(7분 기다림) · 모두 35분', 'second leg');
+    eq(lines[0].textContent, '603 지족 환승 · 08:23 도착', 'first leg');
+    eq(lines[1].textContent, '194 08:30 출발 · 7분 대기 · 총 35분', 'second leg');
     app.setStops('남해공용터미널', '지족');
     var card = Array.from(currentCards()).find(function (row) { return row.querySelector('.badge').textContent === '700'; });
-    assert(card.lastElementChild.matches('.journey-notes') && card.lastElementChild.textContent.includes('802번'),
-      'through ride note should follow route');
+    assert(card.lastElementChild.matches('.journey-notes'), 'through ride note should follow route');
+    eq(card.lastElementChild.textContent, '지족에서 802번으로 바뀌어 창선으로 가요. 갈아타지 않아도 돼요.', 'through ride note');
+  });
+
+  test('ui: short words', function () {
+    eq(document.title, '남해 버스', 'page title');
+    localStorage.removeItem(fromKey);
+    localStorage.removeItem(toKey);
+    app.startup(timedOut);
+    eq(byId('summary').textContent, '출발지 선택 · 도착지 선택', 'empty stops');
+    eq(byId('from-stop').placeholder, '정류장 이름', 'origin placeholder');
+    eq(byId('to-stop').placeholder, '정류장 이름', 'destination placeholder');
+    eq(byId('from-stop').labels[0].textContent, '출발', 'origin label');
+    eq(byId('to-stop').labels[0].textContent, '도착', 'destination label');
+    eq(byId('departure-time').labels[0].textContent, '시각', 'time label');
+    app.setStops('남해공용터미널', '상주');
+    var cards = currentCards();
+    eq(byId('result-count').textContent, cards.length + '개', 'count');
+    eq(cards[0].querySelector('.journey-times').textContent, '08:30 출발 · 08:59 도착', 'direct times');
+    eq(cards[0].querySelector('.journey-route').textContent, '501 직행 · 29분', 'direct route');
+    app.setStops('남해공용터미널', '수산');
+    var transfer = currentCards()[1];
+    eq(transfer.querySelector('.journey-times').textContent, '09:30 출발 · 10:25 도착', 'transfer times');
+    var lines = transfer.querySelectorAll('.journey-route');
+    eq(lines.length, 2, 'transfer rows');
+    eq(lines[0].textContent, '601 지족 환승 · 10:00 도착', 'transfer stop');
+    eq(lines[1].textContent, '801 10:20 출발 · 20분 대기 · 총 55분', 'transfer wait and total');
+    app.showPage('timetable');
+    eq(byId('last-outbound').querySelector('h2').textContent, '막차', 'last title');
+    eq(byId('last-return').querySelector('h2').textContent, '돌아오는 막차', 'return title');
+    eq(byId('last-outbound').querySelector('.muted').textContent, '남해공용터미널 출발 · 수산 도착', 'outbound stops');
+    eq(byId('last-return').querySelector('.muted').textContent, '수산 출발 · 남해공용터미널 도착', 'return stops');
+    app.setStops('나비생태공원', '내산');
+    eq(byId('last-outbound').querySelector('.early-warning').textContent, '일찍 나가세요', 'estimated last bus');
+    var time = byId('departure-time');
+    time.value = '';
+    time.dispatchEvent(new Event('input', { bubbles: true }));
+    eq(byId('timetable-status').textContent, '출발 시각을 골라 주세요', 'missing time');
+    byId('time-now').click();
+    byId('open-settings').click();
+    var sources = byId('settings').querySelector('.sources');
+    eq(sources.querySelector('h2').textContent, '안내', 'settings heading');
+    eq(sources.querySelector('p').textContent, '계절마다 시간이 바뀔 수 있어요 · 문의 남흥여객 055-863-3506', 'season and contact');
+    eq(byId('all-notes').previousElementSibling.textContent,
+      '‘약’은 계산한 시각이에요. ‘약’ 출발은 2분 일찍 보여 줘요. 실시간 정보가 아니에요.', 'estimate explanation');
   });
 
   function luminance(rgb) {
@@ -700,9 +847,20 @@
     app.setStops('남해공용터미널', '상주');
     eq(byId('journey-list').children.length, 0, 'remaining buses');
     assert(visible(byId('result-status')), 'last bus status hidden');
-    eq(byId('result-status').textContent, '오늘 남은 버스가 없어요', 'last bus status');
+    eq(byId('result-status').textContent, '오늘 막차가 지났어요', 'last bus status');
     assert(visible(byId('tomorrow-first')) && byId('tomorrow-first').querySelector('.journey-times'), 'tomorrow');
     eq(byId('tomorrow-first').querySelector('.wait'), null, 'no negative wait for tomorrow');
+  });
+
+  test('ui: no-route help on both screens', function () {
+    app.setStops('가천다랭이', '부두주차장');
+    ['now', 'timetable'].forEach(function (page) {
+      app.showPage(page);
+      var status = byId(page === 'now' ? 'result-status' : 'timetable-status');
+      assert(visible(status) && byId(page).contains(status), page + ' missing status');
+      eq(status.textContent, '환승 1번으로는 갈 수 없어요 남해공용터미널이나 지족까지 먼저 찾아보세요', page + ' help');
+      assert(visible(status.querySelector('.notice')), page + ' hidden help');
+    });
   });
 
   var timetableIndex = engine.buildIndex(window.NAMHAE_DATA.timetables, stops);
@@ -721,12 +879,26 @@
     rows.forEach(function (row, i) {
       var times = row.firstElementChild;
       assert(visible(times) && times.matches('.journey-times'), 'times first');
-      eq(times.textContent.replace(/^▶ 다음 /, ''), engine.displayDep(day[i].dep).text + ' → ' +
-        engine.fmt(day[i].arr.min), 'times at row ' + i);
+      eq(times.textContent.replace(/^다음 버스 /, ''), engine.displayDep(day[i].dep).text + ' 출발 · ' +
+        engine.fmt(day[i].arr.min) + ' 도착', 'times at row ' + i);
       eq(row.querySelector('.wait'), null, 'no wait in timetable');
     });
-    eq(rows[0].firstElementChild.textContent, '06:20 → 06:56', 'first boarding');
+    eq(rows[0].firstElementChild.textContent, '06:20 출발 · 06:56 도착', 'first boarding');
     eq(rows[0].querySelector('.badge').textContent, '408', 'first route');
+  });
+
+  test('ui: information icons', function () {
+    var rows = noonTimetable();
+    var next = rows.find(function (row) { return !row.classList.contains('past'); });
+    var times = next.querySelector('.journey-times');
+    eq(byId('timetable-list').querySelectorAll('svg').length, 1, 'only the next bus has an icon');
+    checkIcon(times, 'bus');
+    var label = times.querySelector('.visually-hidden');
+    eq(label.textContent, '다음 버스', 'readable next bus');
+    assert(visible(label) && !label.closest('[aria-hidden="true"]'), 'next bus hidden from screen readers');
+    eq((byId('timetable-list').textContent.match(/다음 버스/g) || []).length, 1, 'one next bus label');
+    checkIcon(byId('last-outbound').querySelector('h2'), 'last');
+    checkIcon(byId('last-return').querySelector('h2'), 'return');
   });
 
   test('ui: past rows dimmed and next marked', function () {
@@ -734,12 +906,12 @@
     var root = document.documentElement;
     var theme = root.dataset.theme;
     rows.forEach(function (row) {
-      var departure = row.firstElementChild.textContent.replace(/^▶ 다음 /, '').slice(0, 5);
+      var departure = row.firstElementChild.textContent.replace(/^다음 버스 /, '').slice(0, 5);
       eq(row.classList.contains('past'), departure < '12:00', 'past at ' + departure);
     });
     var next = rows.find(function (row) { return !row.classList.contains('past'); });
-    eq((byId('timetable-list').textContent.match(/▶ 다음/g) || []).length, 1, 'next marker count');
-    eq(next.firstElementChild.textContent, '▶ 다음 12:25 → 13:24', 'first non-past times');
+    eq((byId('timetable-list').textContent.match(/다음 버스/g) || []).length, 1, 'next marker count');
+    eq(next.firstElementChild.textContent, '다음 버스 12:25 출발 · 13:24 도착', 'first non-past times');
     try {
       ['light', 'dark'].forEach(function (mode) {
         root.dataset.theme = mode;
@@ -770,8 +942,12 @@
       var name = timetableIndex.stopsById[journey.legs[0].to.stop].name;
       var lines = rows[i].querySelectorAll('.journey-route');
       eq(lines.length, 2, 'legs at row ' + i);
-      assert(lines[0].textContent.includes(name + '까지') && lines[1].textContent.includes(name + '에서'),
-        'missing transfer at ' + name);
+      var first = journey.legs[0], second = journey.legs[1];
+      eq(lines[0].textContent, first.route + ' ' + name + ' 환승 · ' + engine.fmt(first.to.min) + ' 도착',
+        'transfer at row ' + i);
+      eq(lines[1].textContent, second.route + ' ' + engine.fmt(second.from.min) + ' 출발 · ' +
+        (second.from.min - first.to.min) + '분 대기 · 총 ' + (journey.arr.min - journey.dep.min) + '분',
+        'second leg at row ' + i);
     });
   });
 
@@ -781,8 +957,8 @@
     assert(visible(last) && byId('timetable').contains(last), 'last buses hidden or misplaced');
     eq(last.previousElementSibling, byId('timetable-list'), 'last buses below list');
     eq(byId('now').querySelector('#last-buses'), null, 'last buses under now');
-    eq(byId('last-outbound').querySelector('.journey-times').textContent, '20:15 → 21:05', 'last outbound');
-    eq(byId('last-return').querySelector('.journey-times').textContent, '20:40 → 21:10', 'last return');
+    eq(byId('last-outbound').querySelector('.journey-times').textContent, '20:15 출발 · 21:05 도착', 'last outbound');
+    eq(byId('last-return').querySelector('.journey-times').textContent, '20:40 출발 · 21:10 도착', 'last return');
     app.setStops('상주', '상주');
     eq(byId('timetable-list').children.length, 0, 'stale timetable');
     assert(!visible(last), 'stale last buses');
@@ -795,20 +971,21 @@
     var time = byId('departure-time');
     time.value = '08:46';
     time.dispatchEvent(new Event('input', { bubbles: true }));
-    eq(list.children[1].firstElementChild.textContent, '▶ 다음 약 08:46 → 약 08:50', 'at shown minute');
+    eq(list.children[1].firstElementChild.textContent, '다음 버스 약 08:46 출발 · 약 08:50 도착', 'at shown minute');
     assert(!list.children[1].classList.contains('past'), 'equal departure marked past');
     time.value = '08:47';
     time.dispatchEvent(new Event('change', { bubbles: true }));
     assert(list.children[1].classList.contains('past'), 'shown departure has passed');
-    eq(list.children[2].firstElementChild.textContent, '▶ 다음 약 10:42 → 약 10:46', 'next estimate');
+    eq(list.children[2].firstElementChild.textContent, '다음 버스 약 10:42 출발 · 약 10:46 도착', 'next estimate');
     byId('time-now').click();
-    eq(list.children[4].firstElementChild.textContent, '▶ 다음 약 13:43 → 약 13:47', 'back to noon');
+    eq(list.children[4].firstElementChild.textContent, '다음 버스 약 13:43 출발 · 약 13:47 도착', 'back to noon');
     app.setClock(function () { return '22:30'; });
     eq(list.querySelectorAll('.past').length, 8, 'all departures retained');
-    assert(!list.textContent.includes('▶ 다음'), 'unexpected next bus');
+    assert(!list.textContent.includes('다음 버스'), 'unexpected next bus');
+    eq(list.querySelector('svg'), null, 'unexpected next bus icon');
     var status = byId('timetable-status');
     assert(visible(status) && list.previousElementSibling.contains(status), 'status above timetable');
-    eq(status.textContent, '오늘 남은 버스가 없어요', 'timetable after last bus');
+    eq(status.textContent, '오늘 막차가 지났어요', 'timetable after last bus');
   });
 
   test('ui: timetable scrolls on open', function () {
@@ -856,12 +1033,12 @@
     eq(calls[0].timeout, 8000, 'location timeout');
     eq(calls[0].maximumAge, 300000, 'location cache');
     eq(byId('from-stop').value, '상주', 'near origin');
-    assert(byId('summary').textContent.startsWith('📍 상주(약 10m) →'), 'distance summary');
+    eq(byId('summary').textContent, '상주(약 10m) 출발 · 도착지 선택', 'distance summary');
     eq(localStorage.getItem(fromKey), '이동', 'manual origin preserved');
-    eq(byId('result-status').textContent, '가고 싶은 정류장을 골라 주세요', 'missing destination');
+    eq(byId('result-status').textContent, '도착지를 골라 주세요', 'missing destination');
     assert(visible(byId('planner')), 'missing destination requires planner');
     app.setStops('상주', '이동');
-    eq(byId('summary').textContent, '상주 → 이동', 'manual choice drops distance');
+    eq(byId('summary').textContent, '상주 출발 · 이동 도착', 'manual choice drops distance');
     eq(localStorage.getItem(fromKey), '상주', 'manual origin saved');
   });
 
@@ -872,7 +1049,7 @@
     app.useLocation(seoul);
     var warning = byId('location-warning');
     eq(byId('summary').nextElementSibling, warning, 'warning below summary');
-    eq(warning.textContent, '가까운 정류장이 멀어요(' + distance + '). 정류장을 직접 골라 주세요', 'warning');
+    eq(warning.textContent, '가까운 정류장이 멀어요(' + distance + '). 직접 골라 주세요', 'warning');
     eq(byId('from-stop').value, '이동', 'far origin unchanged');
     assert(visible(warning) && visible(byId('planner')), 'far warning and planner');
     app.useLocation(sangju);
@@ -892,7 +1069,7 @@
     eq(byId('from-stop').value, '', 'missing origin');
     assert(visible(byId('planner')) && visible(byId('result-status')), 'missing origin planner and prompt');
     eq(toggle().getAttribute('aria-expanded'), 'true', 'expanded after failure');
-    eq(byId('result-status').textContent, '출발 정류장을 골라 주세요', 'origin prompt');
+    eq(byId('result-status').textContent, '출발지를 골라 주세요', 'origin prompt');
     var respond;
     app.startup({ geolocation: { getCurrentPosition: function (ok) { respond = ok; } } });
     eq(byId('locate-me').hidden, true, 'retry must keep locate hidden');
@@ -924,6 +1101,7 @@
   test('ui: selection notice outside planner', function () {
     app.setStops('남해공용터미널', '미조·사항');
     assert(byId('planner').hidden && visible(byId('selection-notice')), 'unlocated stop notice hidden');
+    eq(byId('selection-notice').textContent, '미조·사항: 위치를 아직 몰라요', 'unlocated stop');
     app.setStops('남해공용터미널', '상주');
     eq(visible(byId('selection-notice')), false, 'stale unlocated stop notice');
   });
@@ -933,6 +1111,7 @@
     toggle().click();
     var link = byId('directions');
     assert(visible(link) && byId('planner').contains(link), 'missing directions');
+    eq(link.textContent, '카카오맵 길 찾기', 'directions label');
     eq(link.href, engine.kakaoDirectionsUrl(sangju), 'directions href');
     eq(link.target, '_blank', 'directions target');
     eq(link.rel, 'noopener', 'directions rel');
@@ -965,7 +1144,7 @@
     var button = byId('locate-me');
     assert(visible(button) && !button.disabled, 'retry unavailable');
     button.click();
-    assert(byId('summary').textContent.startsWith('📍 상주(약 10m) →'), 'retry replaced located origin');
+    eq(byId('summary').textContent, '상주(약 10m) 출발 · 이동 도착', 'retry replaced located origin');
     eq(localStorage.getItem(fromKey), '지족', 'retry changed saved origin');
     eq(byId('location-warning').textContent, failureMessage, 'failed retry notice');
     assert(visible(byId('location-warning')) && visible(button) && !button.disabled, 'retry or notice hidden');
@@ -974,7 +1153,7 @@
     toggle().click();
     localStorage.setItem(fromKey, '지족');
     app.locationFailed({ code: 2 });
-    eq(byId('summary').textContent, '상주 → 이동', 'retry replaced manual origin');
+    eq(byId('summary').textContent, '상주 출발 · 이동 도착', 'retry replaced manual origin');
     assert(byId('planner').hidden && visible(byId('location-warning')), 'failure reopened a complete route');
   });
 
@@ -1057,12 +1236,12 @@
     app.startup(pending);
     var status = byId('result-status');
     assert(visible(status) && byId('planner').hidden, 'planner or status while locating');
-    eq(status.textContent, '내 위치를 확인하고 있어요', 'pending');
+    eq(status.textContent, '위치 확인 중', 'pending');
     toggle().click();
     typeStop(byId('from-stop'), '이동');
     byId('from-suggest').firstElementChild.click();
-    assert(status.hidden || status.textContent !== '내 위치를 확인하고 있어요', 'pending after pick');
-    eq(byId('summary').textContent, '이동 → 상주', 'manual departure while locating');
+    assert(status.hidden || status.textContent !== '위치 확인 중', 'pending after pick');
+    eq(byId('summary').textContent, '이동 출발 · 상주 도착', 'manual departure while locating');
     assert(visible(byId('planner')), 'manual planner closed during pending request');
   });
 
@@ -1072,16 +1251,16 @@
     localStorage.setItem(toKey, '남해공용터미널');
     app.startup(pending);
     app.useLocation(far);
-    eq(byId('summary').textContent, '지족 → 남해공용터미널', 'empty origin uses saved stop');
+    eq(byId('summary').textContent, '지족 출발 · 남해공용터미널 도착', 'empty origin uses saved stop');
     assert(visible(byId('planner')) && visible(byId('location-warning')), 'far fallback requires planner');
     app.useLocation(sangju);
     assert(byId('planner').hidden, 'near location should close automatic planner');
     app.useLocation(far);
-    eq(byId('summary').textContent, '지족 → 남해공용터미널', 'remove stale located origin');
+    eq(byId('summary').textContent, '지족 출발 · 남해공용터미널 도착', 'remove stale located origin');
     app.setStops('이동', '남해공용터미널');
     localStorage.setItem(fromKey, '지족');
     app.useLocation(far);
-    eq(byId('summary').textContent, '이동 → 남해공용터미널', 'keep direct origin');
+    eq(byId('summary').textContent, '이동 출발 · 남해공용터미널 도착', 'keep direct origin');
     localStorage.removeItem(fromKey);
     app.useLocation(sangju);
     app.useLocation(far);
@@ -1224,12 +1403,12 @@
     localStorage.setItem(fromKey, '이동');
     localStorage.setItem(toKey, '남해공용터미널');
     app.startup(delayed);
-    eq(byId('result-status').textContent, '내 위치를 확인하고 있어요', 'first request pending');
+    eq(byId('result-status').textContent, '위치 확인 중', 'first request pending');
     await waitForFallback();
-    eq(byId('summary').textContent, '이동 → 남해공용터미널', 'saved origin after ten seconds');
+    eq(byId('summary').textContent, '이동 출발 · 남해공용터미널 도착', 'saved origin after ten seconds');
     assert(byId('location-warning').hidden && byId('planner').hidden, 'saved fallback should be silent');
     arrive(position(sangju));
-    assert(byId('summary').textContent.startsWith('📍 상주('), 'late success ignored');
+    eq(byId('summary').textContent, '상주(약 10m) 출발 · 남해공용터미널 도착', 'late success ignored');
     eq(localStorage.getItem(fromKey), '이동', 'late success saved a location');
 
     localStorage.removeItem(fromKey);
@@ -1239,7 +1418,7 @@
     eq(byId('location-warning').textContent, failureMessage, 'unanswered permission notice');
     app.setStops('지족', '남해공용터미널');
     arrive(position(sangju));
-    eq(byId('summary').textContent, '지족 → 남해공용터미널', 'late success replaced direct pick');
+    eq(byId('summary').textContent, '지족 출발 · 남해공용터미널 도착', 'late success replaced direct pick');
   });
 
   var kakao;
@@ -1310,8 +1489,8 @@
 
   function checkPlaces() {
     var box = byId('bus-map');
-    assert(visible(box) && box.textContent.startsWith('지도를 불러오지 못했어요. 정류장 이름으로 경로를 찾아 주세요.'),
-      'fallback notice');
+    assert(visible(box) && visible(box.firstElementChild), 'fallback notice');
+    eq(box.firstElementChild.textContent, '지도를 열지 못했어요', 'map failure');
     var places = {
       '남해읍': '남해공용터미널', '이동': '이동', '상주': '상주', '미조': '본촌', '지족': '지족',
       '창선': '수산', '삼천포': '부두주차장', '설천': '노량', '남면': '가천다랭이',
@@ -1331,7 +1510,12 @@
   function mapButton(label) {
     var button = byId('map').querySelector('button[aria-label="' + label + '"]');
     assert(button && visible(button) && !byId('bus-map').contains(button), label);
-    assert(button.getBoundingClientRect().height >= 44, 'small map button');
+    eq(button, byId('map-full'), 'map control');
+    checkIconButton(button, label, label === '크게 보기' ? 'expand' : 'close');
+    var frame = byId('map-frame').getBoundingClientRect();
+    var rect = button.getBoundingClientRect();
+    assert(rect.left > frame.left + frame.width / 2 && rect.bottom < frame.top + frame.height / 2,
+      'keep the map button at top right, clear of the Kakao logo');
     return button;
   }
 
@@ -1356,7 +1540,7 @@
       Math.abs(rect.width - innerWidth) <= 1 && Math.abs(rect.height - innerHeight) <= 1,
       'map does not fill the viewport');
     assert(history.state && history.state.mapFull, 'missing full-screen history entry');
-    eq(mapButton('전체 화면 닫기').textContent, '✕', 'close icon');
+    mapButton('지도 닫기');
   }
 
   test('ui: map sdk only when map opened', async function () {
@@ -1632,8 +1816,7 @@
     var original = box.getBoundingClientRect();
     var layouts = kakao.relayouts;
     var fits = kakao.bounds.length;
-    var button = mapButton('지도 전체 화면');
-    eq(button.textContent, '⛶', 'open icon');
+    var button = mapButton('크게 보기');
     button.click();
     checkFullMap();
     [byId('summary'), document.querySelector('[role="tablist"]')].forEach(function (node) {
@@ -1649,7 +1832,7 @@
     history.back = function () { calls++; back.call(history); };
     try {
       await waitForBack(function () {
-        var close = mapButton('전체 화면 닫기');
+        var close = mapButton('지도 닫기');
         close.click();
         close.click();
       });
@@ -1657,7 +1840,7 @@
     } finally {
       history.back = back;
     }
-    mapButton('지도 전체 화면');
+    mapButton('크게 보기');
     eq(location.hash, '#map', 'hash after close');
     eq(box.getBoundingClientRect().width, original.width, 'restored width');
     eq(box.getBoundingClientRect().height, original.height, 'restored height');
@@ -1670,10 +1853,10 @@
     eq(history.state, null, 'stale full-screen entry on load');
     eq(location.hash, '#map', 'reload hash');
     var original = byId('bus-map').getBoundingClientRect().height;
-    mapButton('지도 전체 화면').click();
+    mapButton('크게 보기').click();
     checkFullMap();
-    await waitForBack(function () { mapButton('전체 화면 닫기').click(); });
-    mapButton('지도 전체 화면');
+    await waitForBack(function () { mapButton('지도 닫기').click(); });
+    mapButton('크게 보기');
     eq(byId('bus-map').getBoundingClientRect().height, original, 'small map after one close');
     eq(location.hash, '#map', 'hash after reload and close');
   });
@@ -1682,10 +1865,10 @@
     window.NAMHAE_KAKAO_KEY = '';
     await clickTab('map');
     checkPlaces();
-    mapButton('지도 전체 화면').click();
+    mapButton('크게 보기').click();
     checkFullMap();
     await waitForBack(function () { history.back(); });
-    mapButton('지도 전체 화면');
+    mapButton('크게 보기');
     eq(location.hash, '#map', 'hash after back');
     assert(byId('bus-map').getBoundingClientRect().height < innerHeight, 'still full screen');
     checkPlaces();
