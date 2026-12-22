@@ -112,6 +112,32 @@ class TimetableDataTest(unittest.TestCase):
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:43")), 1)
         self.assertEqual(len(trips_with("406", "남해공용터미널", "07:40")), 0)
 
+    def test_through_services(self):
+        rules = self.data["meta"].get("through")
+        self.assertCountEqual(rules or [], [
+            {"stop": "지족", "from": "700-out", "to": "802-out"},
+            {"stop": "지족", "from": "802-in-1220", "to": "700-in"},
+            {"stop": "지족", "from": "805-loop-1725", "to": "700-in"},
+        ])
+        links = []
+        for rule in rules:
+            stop, before, after = rule["stop"], rule["from"], rule["to"]
+            self.assertIn(stop, self.stops)
+            self.assertIn(before, self.patterns)
+            self.assertIn(after, self.patterns)
+            self.assertEqual(self.patterns[before]["stops"][-1], stop)
+            self.assertEqual(self.patterns[after]["stops"][0], stop)
+            departures = [t["times"][0] for t in self.trips if t["pattern"] == after]
+            for trip in self.trips:
+                if trip["pattern"] == before:
+                    arrival = trip["times"][-1]
+                    links.append((before, arrival, min(t for t in departures if t >= arrival)))
+        self.assertCountEqual(links, [
+            ("700-out", "05:32", "05:40"), ("700-out", "06:42", "07:00"),
+            ("700-out", "12:27", "12:35"), ("802-in-1220", "12:47", "12:47"),
+            ("802-in-1220", "18:17", "18:17"), ("805-loop-1725", "18:00", "18:00"),
+        ])
+
     def test_601_1750_split(self):
         for pid, pattern in self.patterns.items():
             if pattern["line"] == "은점·미조선":
@@ -374,10 +400,15 @@ class TimetableDataTest(unittest.TestCase):
     def test_notes_shape(self):
         notes = self.data["meta"]["notes"]
         self.assertIsInstance(notes, list)
+        through_patterns = {"700-out", "700-in", "802-in-1220", "805-loop-1725"}
         all_stops = {s for p in self.patterns.values() for s in p["stops"]}
         for i, n in enumerate(notes):
             with self.subTest(note=i):
-                self.assertEqual(set(n), {"pattern", "stop", "text"})
+                fields = {"pattern", "stop", "text"}
+                if n["pattern"] in through_patterns:
+                    fields.add("through")
+                    self.assertIs(n.get("through"), True)
+                self.assertEqual(set(n), fields)
                 self.assertIsInstance(n["text"], str)
                 self.assertTrue(n["text"].strip())
                 self.assertTrue(n["pattern"] is None or n["pattern"] in self.patterns, n)

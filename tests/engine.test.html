@@ -75,7 +75,7 @@
     var list = ['사촌', '삼화', '상주', '상가', '미조', '모천', '문항'].map(function (name) {
       return { id: name, name: name, aliases: [name], lines: [] };
     });
-    eq(E.suggestStops(list, '상').map(function (r) { return r.stop.id; }), ['상가', '상주', '사촌', '삼화']);
+    eq(E.suggestStops(list, '상').map(function (r) { return r.stop.id; }), ['상가', '상주']);
     eq(E.suggestStops(list, '미')[0].stop.id, '미조');
     eq(E.suggestStops(S, '남해공ㅇ')[0].stop.id, '남해공용터미널');
 
@@ -84,7 +84,26 @@
       { id: '옛상주', name: '옛상주', aliases: ['옛상주'], lines: [] }
     ];
     eq(E.suggestStops(list.concat(inside), '상').map(function (r) { return r.stop.id; }),
-       ['상가', '상주', '사촌', '삼화', '옛상주', '고사']);
+       ['상가', '상주', '옛상주']);
+    eq(E.suggestStops(list.concat(inside), '사').map(function (r) { return r.stop.id; }),
+       ['사촌', '삼화', '상가', '상주', '고사', '옛상주']);
+  });
+  test('suggestStops follows the vowel and final consonant still being typed', function () {
+    function matches(query, names) {
+      var stops = names.split(' ').map(function (name) { return { id: name, name: name, aliases: [] }; });
+      return E.suggestStops(stops, query, Infinity).map(function (r) { return r.stop.name; }).sort();
+    }
+    eq(matches('지', '지족 진목 직행 작장 장포 장항 적량 전도'), ['지족', '진목', '직행'].sort());
+    eq(matches('고', '과천 괘법 괴정 군산'), ['과천', '괘법', '괴정'].sort());
+    eq(matches('구', '권선 궤도 귀산 곡성'), ['권선', '궤도', '귀산'].sort());
+    eq(matches('으', '의령 은점 왕지'), ['의령', '은점'].sort());
+    eq(matches('달', '달빛 닭장 다리 단항 담양 다방'), ['달빛', '닭장', '다리'].sort());
+    eq(matches('삭', '사거리 사촌 상가 삯길'), ['사거리', '삯길'].sort());
+    eq(matches('갉', '갈그늘 갈림길 가거리 갉다'), ['갈그늘', '갉다'].sort());
+    eq(matches('남해공요', '남해공용터미널 남해공원입구 남해군용터미널'), ['남해공용터미널']);
+    var real = E.suggestStops(window.NAMHAE_DATA.stops, '지').map(function (r) { return r.stop.name; });
+    eq(real[0], '지족');
+    eq(real.some(function (name) { return ['작장', '장포', '장항', '적량', '전도'].includes(name); }), false);
   });
   test('suggestStops real data prefers typed syllable', function () {
     var stops = window.NAMHAE_DATA.stops;
@@ -112,7 +131,8 @@
     eq(E.suggestStops(stops, ' a·\tB ').map(function (r) { return [r.stop.id, r.matched]; }),
        [['prefix', 'A ·B 정류장'], ['contains', 'xAB'], ['alias', '동 A·b 역'], ['typo', 'AX']]);
     eq(E.suggestStops(stops, ' · '), []);
-    eq(E.suggestStops(stops, '짚').map(function (r) { return r.matched; }), ['집', 'A ·B 정류장']);
+    eq(E.suggestStops(stops, '짚'), []);
+    eq(E.suggestStops(stops, 'ㅈ').map(function (r) { return r.matched; }), ['집', 'A ·B 정류장']);
     eq(E.suggestStops(stops, '봄'), []);
   });
 
@@ -120,7 +140,8 @@
     eq(E.suggestStops(S, 'ㄱㄱㅎ')[0].matched, '대곡(고현)');
     eq(E.suggestStops(S, '상중주')[0].matched, '상주');
     eq(E.suggestStops(S, '상주학교')[0].matched, '상주중학교');
-    eq(E.suggestStops(S, '터미날')[0].matched, '남해공용터미널');
+    eq(E.suggestStops(S, '터미날'), []);
+    eq(E.suggestStops(S, '터미너')[0].matched, '남해공용터미널');
     eq(E.suggestStops(S, '터미칼'), []);
     eq(E.suggestStops(S, '주상'), []);
   });
@@ -343,7 +364,7 @@
        'https://map.kakao.com/link/to/%EC%83%81%EC%A3%BC,34.7205,127.981');
   });
 
-  function journeyIndex(patterns, trips) {
+  function journeyIndex(patterns, trips, meta) {
     var names = Object.create(null);
     var stops = [];
     Object.keys(patterns).forEach(function (id) {
@@ -354,7 +375,7 @@
         }
       });
     });
-    return E.buildIndex({ patterns: patterns, trips: trips }, stops);
+    return E.buildIndex({ patterns: patterns, trips: trips, meta: meta }, stops);
   }
 
   test('direct', function () {
@@ -525,6 +546,75 @@
     if (!window.NAMHAE_DATA) throw new Error('NAMHAE_DATA missing: run scripts/emit_data_js.py');
     return E.buildIndex(window.NAMHAE_DATA.timetables, window.NAMHAE_DATA.stops);
   }
+
+  test('real data: only the six confirmed continuations at 지족 are direct', function () {
+    var index = realIndex();
+    var terminal = '남해공용터미널';
+    var pier = '부두주차장';
+    var first = E.findJourneys(index, '대방사거리', terminal, E.toMin('12:20'))[0];
+    eq([E.fmt(first.dep.min), E.fmt(first.arr.min), first.through], ['12:20', '13:11', true]);
+    var morning = E.firstJourney(index, terminal, pier);
+    eq([morning.legs[0].route, E.fmt(morning.dep.min), E.fmt(morning.arr.min), morning.through],
+       ['700', '05:10', '06:10', true]);
+    function links(from, to) {
+      var trips = index.trips.filter(function (trip) {
+        return trip.visits.some(function (v) { return v.stop === from || v.stop === to; });
+      });
+      var pair = Object.assign({}, index, { trips: trips });
+      return E.findJourneys(pair, from, to, 0, { maxTransfers: 0, limit: Infinity })
+        .filter(function (j) { return j.through; }).map(function (j) {
+          return [E.fmt(j.legs[0].to.min), E.fmt(j.legs[1].from.min)];
+        });
+    }
+    eq(links(terminal, pier), [['05:32', '05:40'], ['06:42', '07:00'], ['12:27', '12:35']]);
+    eq(links('대방사거리', terminal), [['12:47', '12:47'], ['18:17', '18:17']]);
+    eq(links('장포', terminal), [['18:00', '18:00']]);
+    var last = E.lastJourneys(index, '대방사거리', terminal).direct;
+    eq([E.fmt(last.dep.min), E.fmt(last.arr.min), last.through], ['17:50', '18:41', true]);
+  });
+
+  test('same minute alone never links two trips', function () {
+    var index = journeyIndex({
+      p: { route: '1', stops: ['A', 'T'] }, q: { route: '2', stops: ['T', 'B'] }
+    }, [{ pattern: 'p', times: ['09:00', '09:10'] }, { pattern: 'q', times: ['09:10', '09:20'] }]);
+    eq(E.findJourneys(index, 'A', 'B', 0), []);
+    var real = realIndex();
+    function split(a, b, time, from, to) {
+      var trips = real.trips.filter(function (trip) {
+        return (trip.pattern === a && trip.visits[trip.visits.length - 1].min === E.toMin(time)) ||
+          (trip.pattern === b && trip.visits[0].min === E.toMin(time));
+      });
+      eq(trips.length, 2);
+      var pair = Object.assign({}, real, { trips: trips });
+      eq(E.findJourneys(pair, from, to, 0, { maxTransfers: 0 }), []);
+      var journeys = E.findJourneys(pair, from, to, 0);
+      eq(journeys.length, 1);
+      var legs = journeys[0].legs;
+      eq(legs.map(function (leg) { return leg.pattern; }), [a, b]);
+      eq(legs[0].to.min === E.toMin(time), false);
+      eq(legs[1].from.min - legs[0].to.min >= 5, true);
+    }
+    split('601-in', '601-out-1750', '17:50', '고잔', '미조·사항');
+    split('303-out', '302-in-0715', '07:15', '남해공용터미널', '관당');
+  });
+
+  test('through rides count as direct when choosing and pruning journeys', function () {
+    var index = journeyIndex({
+      change: { route: '1', stops: ['A', 'T'] },
+      stay: { route: '2', stops: ['A', 'T'] },
+      onward: { route: '3', stops: ['T', 'B'] },
+      later: { route: '4', stops: ['A', 'B'] }
+    }, [
+      { pattern: 'change', times: ['09:00', '09:10'] },
+      { pattern: 'stay', times: ['09:00', '09:10'] },
+      { pattern: 'onward', times: ['09:30', '09:40'] },
+      { pattern: 'onward', times: ['09:15', '09:25'] },
+      { pattern: 'later', times: ['08:59', '09:26'] }
+    ], { through: [{ from: 'stay', stop: 'T', to: 'onward' }] });
+    eq(E.firstJourney(index, 'A', 'B').through, true);
+    var day = E.dayJourneys(index, 'A', 'B');
+    eq(day.map(function (j) { return [j.legs[0].pattern, E.fmt(j.arr.min)]; }), [['stay', '09:25']]);
+  });
 
   test('real data: 남해공용터미널 → 상주', function () {
     var journeys = E.findJourneys(realIndex(), '남해공용터미널', '상주', E.toMin('16:20'));

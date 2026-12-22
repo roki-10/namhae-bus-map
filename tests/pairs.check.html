@@ -97,8 +97,8 @@
     for (const [from, departures] of tripsByStop) {
       for (const [to, arrivals] of tripsByStop) {
         if (from === to) continue;
-        // With at most one transfer, each leg must serve one endpoint.
-        // Keep the original trip order, visit identities and trip indices.
+        // Even a number change uses both available legs. Each serves an endpoint.
+        // Keep the original trips and their links, visit identities and order.
         const trips = index.trips.filter(trip => departures.has(trip) || arrivals.has(trip));
         const pairIndex = { ...index, trips };
         const all = E.findJourneys(pairIndex, from, to, 0, { limit: Infinity, dedupe: 'boarding' });

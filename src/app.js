@@ -26,16 +26,20 @@
   var recentTo = document.getElementById('recent-to');
   var tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   var clock = nowInSeoul;
+  var hiddenAt = null;
+  var reload = function () { location.reload(); };
   var timeEdited = false;
   var refreshTimer = null;
   var journeyList = document.getElementById('journey-list');
   var nowPanel = document.getElementById('now');
   var timetable = document.getElementById('timetable');
+  var timetableStatus = document.getElementById('timetable-status');
   var timetableList = document.getElementById('timetable-list');
   var lastTrip = null;
   var infoObserver = null;
   var infoIcons = {};
   var timetableScrollPending = false;
+  var riderInteracted = false;
   var status = document.getElementById('result-status');
   const NO_ROUTE = '환승 1번으로는 갈 수 없어요';
   var summary = document.getElementById('results-summary');
@@ -47,6 +51,7 @@
   const OPEN_LOCATION_WAIT_MS = 10000;
   var locationFallbackTimer = null;
   var locatingOnOpen = false;
+  var locatingOnReturn = false;
   var locationDistance = '';
   var riderPoint = null;
   var firstBus = null;
@@ -73,7 +78,7 @@
     { label: '은점', id: '은점' }
   ];
   var visitTrips = index.visitTrips;
-  var locatedStops = data.stops.filter(function (stop) { return stop.located; });
+  var locatedStops = data.stops.filter(function (stop) { return stop.located && !stop.approx; });
 
   function element(tag, className, text) {
     var node = document.createElement(tag);
@@ -136,6 +141,7 @@
 
   function notice(id, text) {
     var node = document.getElementById(id);
+    if (node.textContent === text) return;
     node.textContent = text;
     node.hidden = !text;
   }
@@ -178,6 +184,7 @@
 
   function displayFontSize(value, instant) {
     var sizes = ['small', 'normal', 'large', 'largest'];
+    if (value === 'larger') value = 'largest';
     if (!sizes.includes(value)) value = 'normal';
     document.documentElement.dataset.fontSize = value;
     slideMark(document.getElementById('font-sizes'), sizes.indexOf(value) + 1, instant || !settings.open);
@@ -293,7 +300,7 @@
     if (!pages.includes(name)) name = 'now';
     var changed = document.getElementById(name).hidden;
     var openingMap = name === 'map' && (changed || !mapSession);
-    if (name === 'timetable' && changed) timetableScrollPending = true;
+    if (name === 'timetable' && (changed || instant)) timetableScrollPending = true;
     // The click, popstate and hashchange can all select the same page.
     slideMark(tabs[0].parentElement, pages.indexOf(name) + 1, instant);
     tabs.forEach(function (tab) {
@@ -326,6 +333,12 @@
     var previous = clock;
     clock = fn;
     refresh();
+    return previous;
+  }
+
+  function setReload(fn) {
+    var previous = reload;
+    reload = fn;
     return previous;
   }
 
@@ -370,6 +383,9 @@
 
   function startup(options) {
     options = options || {};
+    hiddenAt = null;
+    riderInteracted = false;
+    if (location.hash === '#timetable') history.scrollRestoration = 'manual';
     // A reload restores the history entry, but the new document starts in the small view.
     if (history.state && history.state.mapFull) history.replaceState(null, '');
     stopWatchingIcons();
@@ -406,7 +422,8 @@
 
   function updateLocationIcon() {
     var svg = locateButton.querySelector('.ico');
-    var busy = !planner.hidden && !locateButton.hidden && locateButton.getAttribute('aria-disabled') === 'true';
+    var busy = !locatingOnReturn && !planner.hidden && !locateButton.hidden &&
+      locateButton.getAttribute('aria-disabled') === 'true';
     if (busy) svg.classList.remove('play');
     svg.classList.toggle('busy', busy);
   }
@@ -415,6 +432,7 @@
     clearTimeout(locationFallbackTimer);
     locationFallbackTimer = null;
     locatingOnOpen = false;
+    locatingOnReturn = false;
     locateButton.removeAttribute('aria-disabled');
     updateLocationIcon();
   }
@@ -425,7 +443,8 @@
     stopWaitingForLocation();
   }
 
-  function requestLocation() {
+  function requestLocation(source) {
+    locatingOnReturn = source === 'return';
     clearTimeout(locationFallbackTimer);
     // Only an absent API or permission denial hides this control for the page lifetime.
     if (!geolocation || typeof geolocation.getCurrentPosition !== 'function') {
@@ -434,7 +453,7 @@
       return;
     }
     var request = ++locationRequest;
-    var byRider = !locatingOnOpen;
+    var byRider = !locatingOnOpen && !locatingOnReturn;
     // Native disabled would discard focus before a denial can redirect it.
     locateButton.setAttribute('aria-disabled', 'true');
     updateLocationIcon();
@@ -458,11 +477,13 @@
     try {
       geolocation.getCurrentPosition(function (position) {
         if (request !== locationRequest) return;
+        var accuracy = position.coords.accuracy;
+        if (Number.isFinite(accuracy) && accuracy > 1000) return failed();
         var previous = fromInput.value;
         useLocation({ lat: position.coords.latitude, lng: position.coords.longitude });
         if (byRider) markChanged(fromInput, previous);
         landPin();
-      }, failed, { timeout: 8000, maximumAge: 300000 });
+      }, failed, { enableHighAccuracy: true, timeout: 8000, maximumAge: locatingOnOpen ? 60000 : 0 });
     } catch (error) {
       failed(error);
     }
@@ -480,6 +501,7 @@
       locationFailed();
       return;
     }
+    var returning = locatingOnReturn;
     finishLocationRequest();
     riderPoint = { lat: point.lat, lng: point.lng };
     var distance = engine.formatDistance(match.km);
@@ -493,7 +515,7 @@
       locationDistance = distance;
     }
     updatePlanner(far ? 'far' : 'location');
-    updateResults('location');
+    updateResults(returning ? 'return' : 'location');
   }
 
   function showLocationFailure() {
@@ -506,6 +528,7 @@
   }
 
   function locationFailed(error) {
+    var returning = locatingOnReturn;
     finishLocationRequest();
     if (error && error.code === 1) {
       if (!planner.hidden && document.activeElement === locateButton) {
@@ -514,7 +537,12 @@
       }
       locateButton.hidden = true;
     }
-    showLocationFailure();
+    if (returning) {
+      locationDistance = '';
+      riderPoint = null;
+      notice('location-warning', '');
+      updateResults('return');
+    } else showLocationFailure();
   }
 
   function journeySignature(journey) {
@@ -531,6 +559,7 @@
 
   function notesFor(journey) {
     return data.timetables.meta.notes.filter(function (note) {
+      if (journey.through && note.through) return false;
       var noteStop = index.stopsByName[note.stop] || index.stopsById[note.stop];
       var stopId = noteStop ? noteStop.id : null;
       if (note.pattern !== null) {
@@ -590,7 +619,7 @@
     var minutes = journey.arr.min - departure.min;
     var duration = minutes === 0 ? '1분 미만' : minutes + '분';
     if (journey.dep.estimated || journey.arr.estimated) duration = '약 ' + duration;
-    if (journey.legs.length === 2) {
+    if (journey.legs.length === 2 && !journey.through) {
       var second = journey.legs[1];
       var transfer = index.stopsById[first.to.stop].name;
       row.appendChild(routeLine(first, transfer + ' 환승 · ' + engine.fmt(first.to.min) + ' 도착'));
@@ -598,6 +627,9 @@
         (second.from.min - first.to.min) + '분 대기 · 총 ' + duration));
     } else {
       row.appendChild(routeLine(first, '직행 · ' + duration));
+      if (journey.through) {
+        row.appendChild(routeLine(journey.legs[1], index.stopsById[first.to.stop].name + '부터 번호만 바뀌어요. 계속 타세요'));
+      }
     }
     var notes = notesFor(journey);
     if (notes.length) {
@@ -647,6 +679,12 @@
     if (next) next.scrollIntoView({ block: 'center' });
   }
 
+  function afterLoad() {
+    if (timetable.hidden || locatingOnOpen || riderInteracted) return;
+    timetableScrollPending = true;
+    scrollToNextBus();
+  }
+
   function renderTimetable(from, to, baseMin) {
     var day = engine.dayJourneys(index, from.id, to.id);
     day.forEach(function (journey) {
@@ -660,13 +698,19 @@
       next.querySelector('.journey-times').prepend(infoIcon('bus'), label, ' ');
     }
     renderLastBuses(from, to);
-    scrollToNextBus();
   }
 
-  function showResultStatus(message) {
-    status.textContent = message;
-    summary.textContent = message;
-    notice('timetable-status', message);
+  function showResultStatus(message, spoken) {
+    var help = message === NO_ROUTE ? '남해공용터미널이나 지족까지 먼저 찾아보세요' : '';
+    var text = help ? message + ' ' + help : message;
+    [status, timetableStatus].forEach(function (node) {
+      if (node.textContent === text) return;
+      node.textContent = message;
+      if (help) node.append(' ', element('span', 'notice', help));
+      node.hidden = !message;
+    });
+    var announcement = spoken || text;
+    if (summary.textContent !== announcement) summary.textContent = announcement;
   }
 
   function updateResults(source) {
@@ -679,7 +723,7 @@
     // The first location answer (including a saved fallback) fills an empty screen.
     var hadBuses = (!nowPanel.hidden && (firstBus || !tomorrow.hidden)) ||
       (!timetable.hidden && timetableList.childElementCount);
-    var newTrip = lastTrip && (source !== 'location' || hadBuses) &&
+    var newTrip = lastTrip && source !== 'return' && (source !== 'location' || hadBuses) &&
       (trip.from !== lastTrip.from || trip.to !== lastTrip.to ||
         (trip.time !== lastTrip.time && (trip.edited || lastTrip.edited)));
     // A time picker can fire input and change together. Keep the cards and
@@ -687,6 +731,8 @@
     if (source === 'time' && lastTrip && lastTrip.edited && !newTrip) return;
     lastTrip = trip;
     firstBus = renderResults(from, to);
+    notice('timetable-time', timeEdited && timetableList.childElementCount ? timeInput.value + ' 기준' : '');
+    scrollToNextBus();
     journeyList.classList.toggle('enter', !!(newTrip && !nowPanel.hidden && firstBus));
     if (newTrip && !nowPanel.hidden && !tomorrow.hidden) restartAnimation('enter', tomorrow);
     else tomorrow.classList.remove('enter');
@@ -699,21 +745,25 @@
     var distance = locationDistance ? '(' + locationDistance + ')' : '';
     var origin = from ? from.name + distance + ' 출발' : '출발지 선택';
     document.getElementById('summary').textContent = origin + ' · ' + (to ? to.name + ' 도착' : '도착지 선택');
-    directions.hidden = !from || !from.located;
+    directions.hidden = !from || !from.located || from.approx;
     if (directions.hidden) directions.removeAttribute('href');
     else directions.href = engine.kakaoDirectionsUrl(from);
     journeyList.replaceChildren();
     timetableList.replaceChildren();
     document.getElementById('last-buses').hidden = true;
-    notice('timetable-status', '');
     tomorrow.replaceChildren();
     tomorrow.hidden = true;
     count.textContent = '';
-    status.textContent = '';
-    status.hidden = false;
-    var missingLocations = [from, to].filter(function (stop) { return stop && !stop.located; });
-    notice('selection-notice', missingLocations.length ?
-      missingLocations.map(function (stop) { return stop.name; }).join('·') + ': 위치를 아직 몰라요' : '');
+    var missing = [], approximate = [];
+    [from, to].forEach(function (stop) {
+      if (!stop) return;
+      if (!stop.located) missing.push(stop.name);
+      else if (stop.approx) approximate.push(stop.name);
+    });
+    var messages = [];
+    if (missing.length) messages.push(missing.join('·') + ': 위치를 아직 몰라요');
+    if (approximate.length) messages.push(approximate.join('·') + ': 정확한 위치를 아직 몰라요');
+    notice('selection-notice', messages.join(' '));
     if (!from || !to) {
       if (!from && locatingOnOpen) showResultStatus('위치 확인 중');
       else showResultStatus(!from ? '출발지를 골라 주세요' : '도착지를 골라 주세요');
@@ -742,21 +792,17 @@
     }
     var total = journeyList.children.length;
     if (total) {
-      status.hidden = true;
       count.textContent = total + '개';
-      summary.textContent = to.name + ' 행 버스 ' + total + '개, 첫 버스 ' + engine.displayDep(firstShown.dep).text;
+      showResultStatus('', to.name + ' 행 버스 ' + total + '개, 첫 버스 ' + engine.displayDep(firstShown.dep).text);
       return firstShown;
     }
     var first = engine.firstJourney(index, from.id, to.id);
     if (!first) {
       showResultStatus(NO_ROUTE);
-      [status, document.getElementById('timetable-status')].forEach(function (node) {
-        node.append(' ', element('span', 'notice', '남해공용터미널이나 지족까지 먼저 찾아보세요'));
-      });
       return;
     }
-    showResultStatus('오늘 막차가 지났어요');
-    summary.textContent = status.textContent + '. 내일 첫차 ' + engine.displayDep(first.dep).text;
+    var past = '오늘 막차가 지났어요';
+    showResultStatus(past, past + '. 내일 첫차 ' + engine.displayDep(first.dep).text);
     tomorrow.hidden = false;
     tomorrow.appendChild(element('h2', '', '내일 첫차'));
     tomorrow.appendChild(renderJourney(first));
@@ -824,7 +870,7 @@
       option.id = list.id + '-' + i;
       option.setAttribute('role', 'option');
       option.setAttribute('aria-selected', 'false');
-      option.append(element('strong', '', match.stop.name), ' ', element('span', 'muted', match.stop.lines.join('·')));
+      option.append(element('strong', '', match.stop.name), ' ', element('span', 'muted', match.stop.lines.join(', ')));
       option.addEventListener('click', function () { selectStop(input, match.stop); });
       list.appendChild(option);
     });
@@ -920,7 +966,7 @@
       var stop = index.stopsById[place.id];
       var item = element('li', 'stack');
       item.appendChild(element('strong', '', place.label));
-      item.appendChild(element('span', 'muted', stop.lines.join('·')));
+      item.appendChild(element('span', 'muted', stop.lines.join(', ')));
       list.appendChild(item);
     });
     mapBox.classList.add('map-fallback');
@@ -943,6 +989,7 @@
       mapUnavailable(session);
       return;
     }
+    mapBox.replaceChildren(element('div', 'muted map-loading', '지도 여는 중'));
     session.timer = setTimeout(function () {
       failed(new Error('Kakao Maps SDK load timed out'));
     }, KAKAO_TIMEOUT_MS);
@@ -967,6 +1014,7 @@
     try {
       if (!session.map) {
         var maps = session.maps;
+        mapBox.replaceChildren();
         session.map = new maps.Map(mapBox, { center: new maps.LatLng(34.80, 127.95), level: 9 });
       }
       if (relayout) session.map.relayout();
@@ -1128,6 +1176,11 @@
       });
     });
   });
+  ['touchstart', 'pointerdown', 'click', 'wheel', 'keydown'].forEach(function (type) {
+    window.addEventListener(type, function () { riderInteracted = true; }, { capture: true, passive: true });
+  });
+  // The browser can scroll to the fragment after the first timetable render.
+  window.addEventListener('load', function () { setTimeout(afterLoad, 0); });
   window.addEventListener('hashchange', showHashPage);
   window.addEventListener('popstate', function (event) {
     if (settings.open) closeSettings();
@@ -1186,7 +1239,22 @@
     markChanged(timeInput, previous);
   });
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible' && !timeEdited) refresh();
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now();
+      return;
+    }
+    if (document.visibilityState !== 'visible') return;
+    var away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+    hiddenAt = null;
+    if (away >= 30 * 60000 && navigator.serviceWorker && navigator.serviceWorker.controller) {
+      if (location.hash === '#timetable') history.scrollRestoration = 'manual';
+      reload();
+      return;
+    }
+    if (!timeEdited) refresh();
+    if (away >= 3 * 60000 && locationDistance && !locateButton.hasAttribute('aria-disabled')) {
+      requestLocation('return');
+    }
   });
   mapButton.addEventListener('click', function () {
     setMapFull(!mapFrame.classList.contains('is-full'));
@@ -1209,8 +1277,10 @@
     setKakaoLoader: setKakaoLoader,
     setMapFull: setMapFull,
     showPage: showPage,
+    afterLoad: afterLoad,
     applyFontSize: applyFontSize,
     setClock: setClock,
+    setReload: setReload,
     setStops: setStops,
     useLocation: useLocation,
     locationFailed: locationFailed,

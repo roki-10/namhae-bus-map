@@ -67,6 +67,27 @@ class SingleFileBuildTest(unittest.TestCase):
         self.assertIn("window.NamhaeBus.engine = ", self.output)
         self.assertEqual(self.page.script_count, 4)
 
+    def test_safe_area_and_fragment_spacing(self):
+        css = self.output.split("<style>", 1)[1].split("</style>", 1)[0]
+        for side in ("top", "right", "bottom", "left"):
+            self.assertIn(f"--safe-{side}: env(safe-area-inset-{side}, 0px)", css)
+        self.assertIn("padding-block: var(--safe-top) var(--safe-bottom)", css)
+        for gap in ("pad", "gap-in"):
+            for side in ("left", "right"):
+                self.assertIn(f"max(var(--{gap}), var(--safe-{side}))", css)
+        self.assertIn("margin-inline: var(--card-gutter)", css)
+        self.assertIn("padding-inline: var(--page-gutter)", css)
+        self.assertIn("margin-inline: var(--page-gutter)", css)
+        frame = css.split("#map-frame.is-full {", 1)[1].split("}", 1)[0]
+        button = css.split("#map-frame.is-full #map-full {", 1)[1].split("}", 1)[0]
+        dialog = css.split("  dialog {", 1)[1].split("}", 1)[0]
+        for side in ("top", "right", "bottom", "left"):
+            self.assertIn(f"var(--safe-{side})", frame)
+            self.assertIn(f"var(--safe-{side})", dialog)
+        for side in ("top", "right"):
+            self.assertIn(f"{side}: calc(var(--gap-in) + var(--safe-{side}))", button)
+        self.assertIn('[role="tabpanel"] { scroll-margin-top: 100vh; }', css)
+
     def test_external_resources(self):
         site = PageParser()
         site.feed(BUILDER.build_site(ROOT, self.folder / "site" / "index.html"))

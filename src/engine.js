@@ -64,11 +64,32 @@
     return next === text.length;
   }
 
-  // Only the final syllable may still be changing as the user types.
-  function composingPosition(name, stem, initial) {
+  // Hangul syllables have 21 vowels, each with 28 possible endings.
+  var vowelExtensions = { 8: [9, 10, 11], 13: [14, 15, 16], 18: [19] }; // ㅗ, ㅜ, ㅡ
+  var endings = ['', 'ㄱ', 'ㄲ', 'ㄱㅅ', 'ㄴ', 'ㄴㅈ', 'ㄴㅎ', 'ㄷ', 'ㄹ', 'ㄹㄱ', 'ㄹㅁ', 'ㄹㅂ', 'ㄹㅅ', 'ㄹㅌ',
+    'ㄹㅍ', 'ㄹㅎ', 'ㅁ', 'ㅂ', 'ㅂㅅ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+
+  function composingSyllable(name, pos, last) {
+    var typed = last.charCodeAt(0) - 0xAC00;
+    if (typed < 0) return true; // A lone initial already matched.
+    var target = name.charCodeAt(pos) - 0xAC00;
+    var vowel = Math.floor(typed / 28) % 21;
+    var nextVowel = Math.floor(target / 28) % 21;
+    var ending = endings[typed % 28];
+    if (vowel !== nextVowel) return !ending && (vowelExtensions[vowel] || []).includes(nextVowel);
+    var nextEnding = endings[target % 28];
+    if (nextEnding.startsWith(ending)) return true;
+    // The last consonant can move to the next syllable when its vowel arrives.
+    return nextEnding === ending.slice(0, -1) && pos + 1 < name.length &&
+      syllableInitial(name[pos + 1]) === ending.slice(-1);
+  }
+
+  function composingPosition(name, stem, initial, last) {
     if (!initial) return -1;
     for (var i = 0; i + stem.length < name.length; i++) {
-      if (name.startsWith(stem, i) && syllableInitial(name[i + stem.length]) === initial) return i;
+      var pos = i + stem.length;
+      if (name.startsWith(stem, i) && syllableInitial(name[pos]) === initial &&
+          composingSyllable(name, pos, last)) return i;
     }
     return -1;
   }
@@ -99,7 +120,7 @@
     stops.forEach(function (stop) {
       if (seen.has(stop.id)) return;
       var name = stopSearchText(stop.name);
-      var composing = composingPosition(name, stem, initial);
+      var composing = composingPosition(name, stem, initial, last);
       var matched = stop.name;
       var score;
       if (name.startsWith(text)) score = 0;
@@ -252,6 +273,18 @@
         visits: expandTrip(trip, pattern, stopsByName)
       };
     });
+    var through = (timetables.meta && timetables.meta.through) || [];
+    through.forEach(function (rule) {
+      var stop = stopsByName[rule.stop].id;
+      var onward = trips.filter(function (trip) {
+        return trip.pattern === rule.to && trip.visits[0].stop === stop;
+      }).sort(function (a, b) { return a.visits[0].min - b.visits[0].min; });
+      trips.forEach(function (trip) {
+        var last = trip.visits[trip.visits.length - 1];
+        if (trip.pattern !== rule.from || last.stop !== stop) return;
+        trip.throughTrip = onward.find(function (next) { return next.visits[0].min >= last.min; });
+      });
+    });
     var visitTrips = new Map();
     trips.forEach(function (trip) {
       trip.visits.forEach(function (visit) { visitTrips.set(visit, trip); });
@@ -264,9 +297,13 @@
     return stop ? stop.id : null;
   }
 
+  function changes(journey) {
+    return journey.through ? 0 : journey.legs.length - 1;
+  }
+
   function compareJourneys(a, b) {
     return a.arr.min - b.arr.min || displayDep(b.dep).min - displayDep(a.dep).min ||
-      (a.dep.estimated - b.dep.estimated) || a.legs.length - b.legs.length;
+      (a.dep.estimated - b.dep.estimated) || changes(a) - changes(b);
   }
 
   function makeLeg(trip, from, to) {
@@ -291,8 +328,9 @@
     index.trips.forEach(function (tripA) {
       // Default: one best journey per trip. Boarding mode keeps one per visit.
       var best = null;
-      function consider(legs) {
+      function consider(legs, through) {
         var journey = makeJourney(legs);
+        if (through) journey.through = true;
         if (best === null || compareJourneys(journey, best) < 0) best = journey;
       }
 
@@ -304,8 +342,18 @@
           var arrival = visitsA[k];
           if (arrival.stop === to) {
             consider([makeLeg(tripA, departure, arrival)]);
+            continue;
           }
-          if (maxTransfers === 0 || arrival.estimated || arrival.stop === from || arrival.stop === to) continue;
+          var onward = k === visitsA.length - 1 && tripA.throughTrip;
+          if (onward) {
+            for (var next = 1; next < onward.visits.length; next++) {
+              if (onward.visits[next].stop === to) {
+                consider([makeLeg(tripA, departure, arrival),
+                  makeLeg(onward, onward.visits[0], onward.visits[next])], true);
+              }
+            }
+          }
+          if (maxTransfers === 0 || arrival.estimated || arrival.stop === from) continue;
 
           for (var b = 0; b < index.trips.length; b++) {
             var tripB = index.trips[b];
@@ -349,7 +397,7 @@
       var previous = best.get(key);
       if (!previous || displayDep(journey.dep).min > displayDep(previous.dep).min ||
           (displayDep(journey.dep).min === displayDep(previous.dep).min &&
-           journey.legs.length < previous.legs.length)) best.set(key, journey);
+           changes(journey) < changes(previous))) best.set(key, journey);
     });
     var candidates = Array.from(best.values());
     return candidates.filter(function (journey) {
@@ -357,9 +405,9 @@
       return !candidates.some(function (other) {
         var otherDeparture = displayDep(other.dep).min;
         return otherDeparture >= departure && other.arr.min <= journey.arr.min &&
-          other.legs.length <= journey.legs.length &&
+          changes(other) <= changes(journey) &&
           (otherDeparture > departure || other.arr.min < journey.arr.min ||
-           other.legs.length < journey.legs.length);
+           changes(other) < changes(journey));
       });
     }).sort(compareJourneys);
   }
