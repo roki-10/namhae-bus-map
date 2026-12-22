@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build the standalone app with UI checks, then read Chrome's final DOM.
+# Chrome's headless window on Windows is never narrower than 500px.
+# Run the UI checks in a 360px frame and read the result from its parent.
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -14,6 +15,21 @@ root = Path.cwd()
 run_path("scripts/build.py")["build_ui_test"](root, root / "build" / "ui-test.html")
 ' || { echo "FAIL build_ui_test: could not build test page"; exit 1; }
 
+cat > build/ui-frame.html <<'HTML' || { echo "FAIL ui-frame: could not write parent page"; exit 1; }
+<!doctype html>
+<meta charset="utf-8">
+<title>UI checks at 360px</title>
+<iframe src="ui-test.html" width="360" height="800" style="border:0" title="UI checks"></iframe>
+<div id="ui-result"></div>
+<script>
+  const frame = document.querySelector('iframe');
+  window.addEventListener('message', function (event) {
+    if (event.source !== frame.contentWindow || typeof event.data !== 'string') return;
+    document.getElementById('ui-result').textContent = event.data;
+  });
+</script>
+HTML
+
 PROFILE_DIR="$(mktemp -d)" || exit 1
 trap 'rm -rf -- "$PROFILE_DIR"' EXIT
 if command -v cygpath >/dev/null 2>&1; then
@@ -23,10 +39,10 @@ else
   WIN_ROOT="$ROOT"
   WIN_PROFILE="$PROFILE_DIR"
 fi
-URL="file:///$(printf '%s' "${WIN_ROOT#/}" | sed 's/ /%20/g')/build/ui-test.html"
+URL="file:///$(printf '%s' "${WIN_ROOT#/}" | sed 's/ /%20/g')/build/ui-frame.html"
 
 DOM="$(timeout 120s "$CHROME" --headless=new --disable-gpu --no-first-run \
-  --window-size=360,800 --virtual-time-budget=90000 \
+  --window-size=600,900 --virtual-time-budget=90000 \
   --user-data-dir="$WIN_PROFILE" --dump-dom "$URL" 2>/dev/null)" || {
   if [ "$?" -eq 124 ]; then
     echo "FAIL Chrome: no result within 120 seconds"

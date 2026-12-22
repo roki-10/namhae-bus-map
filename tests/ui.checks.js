@@ -1860,6 +1860,46 @@
     mapButton('지도 닫기');
   }
 
+  async function checkMapFocusRings(fallback) {
+    if (fallback) window.NAMHAE_KAKAO_KEY = '';
+    await openMap();
+    var frame = byId('map-frame');
+    var box = byId('bus-map');
+    var button = byId('map-full');
+    eq(box.classList.contains('map-fallback'), fallback, 'map mode');
+
+    function checkRings(full) {
+      eq(frame.classList.contains('is-full'), full, 'map size');
+      var bounds = frame.getBoundingClientRect();
+      frame.querySelectorAll('#bus-map, button, a[href], [tabindex]').forEach(function (control) {
+        var label = (full ? 'full ' : 'small ') + (control.id || control.tagName);
+        control.focus({ preventScroll: true, focusVisible: true });
+        eq(document.activeElement, control, label + ' focus');
+        var style = getComputedStyle(control);
+        var width = parseFloat(style.outlineWidth);
+        assert(control.matches(':focus-visible') && width > 0 && style.outlineStyle !== 'none', label + ' ring missing');
+        var outer = width + parseFloat(style.outlineOffset);
+        var rect = control.getBoundingClientRect();
+        assert(rect.left - outer >= bounds.left && rect.top - outer >= bounds.top &&
+          rect.right + outer <= bounds.right && rect.bottom + outer <= bounds.bottom, label + ' ring clipped');
+      });
+    }
+
+    // The SDK double leaves an empty box. The scrolling fallback takes focus on its own.
+    if (!fallback) box.tabIndex = -1;
+    try {
+      checkRings(false);
+      button.click();
+      checkRings(true);
+    } finally {
+      if (!fallback) box.removeAttribute('tabindex');
+      if (frame.classList.contains('is-full')) await waitForBack(function () { button.click(); });
+    }
+  }
+
+  test('ui: map focus rings', function () { return checkMapFocusRings(false); });
+  test('ui: fallback map focus rings', function () { return checkMapFocusRings(true); });
+
   test('ui: map sdk only when map opened', async function () {
     app.startup(timedOut);
     app.showPage('now');
@@ -2212,6 +2252,7 @@
 
   async function run() {
     var failures = [];
+    if (window.innerWidth !== 360) failures.push('FAIL ui: viewport width: expected 360, got ' + window.innerWidth);
     for (var entry of tests) {
       try {
         var keys = [fontKey, fromKey, toKey, recentKey, homeHintKey];
@@ -2251,6 +2292,7 @@
     result.textContent = failures.length
       ? failures.join(' || ').replace(/[\r\n\u2028\u2029]+/g, ' ')
       : 'PASS ' + tests.length;
+    if (window.parent !== window) window.parent.postMessage(result.textContent, '*');
   }
 
   run();
